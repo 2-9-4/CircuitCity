@@ -15,6 +15,7 @@ from typing import Any, Iterator
 import httpx
 
 from circuitcity.agents.external import AgentError, Launch
+from circuitcity.agents.tool_wire import ToolWire, prepare_tools
 from circuitcity.contracts.profiles import ExecutionProfile
 from circuitcity.providers.ollama import local_origin
 
@@ -136,7 +137,8 @@ def request_body(path: str, data: Any, model: str, limit: int) -> dict[str, Any]
 def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, output_limit: int,
                   max_requests: int, deadline: float, *,
                   diagnostic: Callable[[dict[str, Any]], None] | None = None,
-                  transport: httpx.BaseTransport | None = None) -> Iterator[Path]:
+                  transport: httpx.BaseTransport | None = None,
+                  granted_tools: tuple[str, ...] | None = None) -> Iterator[Path]:
     verify_local(profile, endpoint, deadline)
     origin = local_origin(endpoint)
     assert profile.model is not None
@@ -203,7 +205,17 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, output_l
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= REQUEST_LIMIT:
                     raise AgentError("GATEWAY_INVALID_LENGTH")
-                data = request_body(path, json.loads(self.rfile.read(length)), model, output_limit)
+                incoming = json.loads(self.rfile.read(length))
+                wire: ToolWire | None = None
+                if granted_tools is not None and isinstance(incoming, dict):
+                    incoming, wire = prepare_tools(path, incoming, granted_tools)
+                    if diagnostic is not None:
+                        diagnostic({"component": "tool_advertisement", "route": path,
+                                    "advertised": list(wire.advertised), "omitted_count": wire.omitted,
+                                    "expected_count": len(granted_tools)})
+                    if not wire.advertised:
+                        raise AgentError("GATEWAY_NO_GRANTED_TOOLS_ADVERTISED")
+                data = request_body(path, incoming, model, output_limit)
                 with lock:
                     if used >= max_requests:
                         raise AgentError("GATEWAY_REQUEST_LIMIT")
@@ -224,13 +236,37 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, output_l
                         self.end_headers()
                         sent = True
                         size = 0
-                        for chunk in response.iter_bytes():
-                            size += len(chunk)
-                            if size > RESPONSE_LIMIT or time.time() >= deadline:
-                                event("POST", path, 200, "GATEWAY_RESPONSE_LIMIT_OR_DEADLINE")
-                                return
-                            self.wfile.write(chunk)
-                            self.wfile.flush()
+                        namespaced = wire is not None and path == "/v1/responses" and any(
+                            namespace is not None for namespace, _ in wire.aliases.values())
+                        if namespaced and wire is not None:
+                            if "text/event-stream" in response.headers.get("content-type", ""):
+                                for line in response.iter_lines():
+                                    size += len(line.encode()) + 1
+                                    if size > RESPONSE_LIMIT or time.time() >= deadline:
+                                        event("POST", path, 200, "GATEWAY_RESPONSE_LIMIT_OR_DEADLINE")
+                                        return
+                                    if line.startswith("data:") and line[5:].strip() != "[DONE]":
+                                        line = "data: " + json.dumps(wire.response(json.loads(line[5:])),
+                                                                     separators=(",", ":"))
+                                    self.wfile.write(line.encode() + b"\n")
+                                    self.wfile.flush()
+                            else:
+                                buffer = bytearray()
+                                for chunk in response.iter_bytes():
+                                    buffer.extend(chunk)
+                                    if len(buffer) > RESPONSE_LIMIT or time.time() >= deadline:
+                                        event("POST", path, 200, "GATEWAY_RESPONSE_LIMIT_OR_DEADLINE")
+                                        return
+                                self.wfile.write(json.dumps(wire.response(json.loads(buffer))).encode())
+                                self.wfile.flush()
+                        else:
+                            for chunk in response.iter_bytes():
+                                size += len(chunk)
+                                if size > RESPONSE_LIMIT or time.time() >= deadline:
+                                    event("POST", path, 200, "GATEWAY_RESPONSE_LIMIT_OR_DEADLINE")
+                                    return
+                                self.wfile.write(chunk)
+                                self.wfile.flush()
                         event("POST", path, 200, "OLLAMA_INFERENCE_COMPLETED")
             except AgentError as exc:
                 if not sent:

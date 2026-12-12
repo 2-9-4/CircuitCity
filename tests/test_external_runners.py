@@ -13,6 +13,7 @@ from circuitcity.agents.external import (
     AgentError, CLIConfig, ExternalIsolation, ExternalRunner, _failure, build_launch, parse_usage,
 )
 from circuitcity.agents.isolation import BwrapIsolation, local_gateway, request_body
+from circuitcity.agents.tool_wire import prepare_tools
 from circuitcity.contracts.approval import CheckResult
 from circuitcity.contracts.artifacts import Artifact, ArtifactRef, ArtifactSet
 from circuitcity.contracts.base import sha256
@@ -333,3 +334,71 @@ def test_gateway_reports_upstream_error_without_body(tmp_path, monkeypatch):
     assert any(e["http_status"] == 401 for e in events)
     assert "private-secret" not in json.dumps(events)
     assert "private-secret" not in response.text
+
+def test_codex_namespaced_mcp_roundtrip():
+    schema = {"type": "object", "properties": {}}
+    data = {"model": MODEL, "tools": [
+        {"type": "namespace", "name": "mcp__circuitcity__", "tools": [
+            {"type": "function", "name": "read_artifact_v1", "parameters": schema},
+            {"type": "function", "name": "not_granted_v1", "parameters": schema}]},
+        {"type": "namespace", "name": "functions", "tools": [{"type": "function", "name": "shell_command"}]},
+        {"type": "custom", "name": "apply_patch"}, {"type": "web_search"}],
+        "input": [{"type": "function_call", "name": "read_artifact_v1", "namespace": "mcp__circuitcity__",
+                   "call_id": "call_1", "arguments": "{}"}]}
+    result, wire = prepare_tools("/v1/responses", data, TOOLS)
+    assert wire.advertised == ("read_artifact_v1",)
+    assert wire.omitted == 4
+    assert result["tools"] == [{"type": "function", "name": "mcp__circuitcity__read_artifact_v1", "parameters": schema}]
+    assert result["input"][0]["name"] == "mcp__circuitcity__read_artifact_v1"
+    assert "namespace" not in result["input"][0]
+    item = {"type": "function_call", "name": "mcp__circuitcity__read_artifact_v1", "arguments": "{}"}
+    reply = {"type": "response.output_item.done", "item": item}
+    assert wire.response(reply)["item"] == {"type": "function_call", "name": "read_artifact_v1",
+                                           "namespace": "mcp__circuitcity__", "arguments": "{}"}
+    assert wire.response({"item": {"type": "function_call", "name": "unknown"}})["item"]["name"] == "unknown"
+
+
+def test_claude_only_granted_tools():
+    result, wire = prepare_tools("/v1/messages", {"tools": [
+        {"name": "mcp__circuitcity__read_artifact_v1", "input_schema": {}},
+        {"name": "Bash", "input_schema": {}},
+        {"name": "mcp__other__read_artifact_v1", "input_schema": {}},
+        {"name": "mcp__circuitcity__ungranted_v1", "input_schema": {}}
+    ]}, TOOLS)
+    assert wire.advertised == ("read_artifact_v1",)
+    assert wire.omitted == 3
+    assert len(result["tools"]) == 1
+
+
+def test_gateway_namespaced_sse(tmp_path, monkeypatch):
+    p = profile()
+    monkeypatch.setattr("circuitcity.agents.isolation.verify_local", lambda *args: None)
+    events = []
+    sock = tmp_path / "gateway.sock"
+    def respond(req):
+        data = json.loads(req.content)
+        assert [t["name"] for t in data["tools"]] == ["mcp__circuitcity__read_artifact_v1"]
+        item = {"type": "function_call", "name": "mcp__circuitcity__read_artifact_v1", "call_id": "call_1"}
+        event = {"type": "response.output_item.done", "item": item}
+        return httpx.Response(200, content=("event: response.output_item.done\ndata: " + json.dumps(event) + "\n\n").encode(),
+                              headers={"content-type": "text/event-stream"})
+    with local_gateway(sock, p, "http://127.0.0.1:11434", 100, 2, time.time()+10,
+                       diagnostic=events.append, transport=httpx.MockTransport(respond), granted_tools=TOOLS):
+        with httpx.Client(transport=httpx.HTTPTransport(uds=str(sock))) as client:
+            base = "http://localhost/v1/responses"
+            reply = client.post(base, json={"model": MODEL, "tools": [
+                {"type": "namespace", "name": "mcp__circuitcity", "tools": [
+                    {"type": "function", "name": "read_artifact_v1", "parameters": {}}]},
+                {"type": "custom", "name": "apply_patch"}]})
+            assert reply.status_code == 200
+            item = json.loads(next(line[5:] for line in reply.text.splitlines() if line.startswith("data:")))["item"]
+            assert item["name"] == "read_artifact_v1"
+            assert item["namespace"] == "mcp__circuitcity"
+            rejected = client.post(base, json={"model": MODEL, "tools": [{"type": "web_search"}]})
+            assert rejected.json()["error"]["code"] == "GATEWAY_NO_GRANTED_TOOLS_ADVERTISED"
+    assert any(e.get("advertised") == ["read_artifact_v1"] for e in events)
+
+
+def test_gateway_rejects_hosted_choice():
+    with pytest.raises(AgentError, match="GATEWAY_TOOL_CHOICE_DENIED"):
+        prepare_tools("/v1/responses", {"tools": [], "tool_choice": {"type": "web_search"}}, TOOLS)

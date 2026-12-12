@@ -1,4 +1,5 @@
 """Local MCP stdio relay. The authority lives in the trusted host, not the child."""
+from collections.abc import Callable
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -34,7 +35,7 @@ def _broker_request(broker: Broker, raw: bytes) -> dict[str, Any]:
 
 
 @contextmanager
-def host_bridge(broker: Broker) -> Iterator[Path]:
+def host_bridge(broker: Broker, *, diagnostic: Callable[[dict[str, Any]], None] | None = None) -> Iterator[Path]:
     """Run a private Unix-domain listener in the trusted scheduler host."""
     with tempfile.TemporaryDirectory(prefix="cc-mcp-") as directory:
         path = Path(directory) / "broker.sock"
@@ -45,6 +46,14 @@ def host_bridge(broker: Broker) -> Iterator[Path]:
                 try:
                     raw = self.rfile.readline(MAX_BYTES + 1)
                     reply = _broker_request(broker, raw)
+                    if diagnostic is not None:
+                        # Never retain the bearer or tool arguments. Only authenticated list/call counts.
+                        req = decode(raw)
+                        action = req.get("action") if isinstance(req, dict) else None
+                        if action in ("list", "call"):
+                            diagnostic({"component": "mcp_bridge", "action": action,
+                                        "ok": reply.get("ok") is True,
+                                        "tool_count": len(reply["result"]) if action == "list" and reply.get("ok") else None})
                     self.wfile.write(encode(reply) + b"\n")
                 except (OSError, ValueError):
                     return
