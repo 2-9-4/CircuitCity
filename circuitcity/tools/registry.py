@@ -140,14 +140,9 @@ class ToolContext:
         return artifact
 
     def rollback_files(self) -> None:
-        # Only delete paths we created; the attempt is otherwise retained for diagnosis.
-        for path in self._created:
-            try:
-                target = self._root / path
-                if target.resolve().is_relative_to(self._root.resolve()) and not target.is_symlink():
-                    target.unlink(missing_ok=True)
-            except OSError:
-                pass
+        # Do not delete by an agent-controlled path after failure. Unregistered scratch
+        # bytes are inert; exclusive creation fails closed on reuse of an orphan.
+        self._created.clear()
 
     def submit(self, proposal: Proposal) -> Artifact:
         if (proposal.schema_name, proposal.payload_schema_version) != (
@@ -242,7 +237,7 @@ class Broker:
             used = c.execute("SELECT count(*) FROM tool_audit WHERE attempt_id=? AND charged=1",
                              (aid,)).fetchone()[0]
             # Do not store caller-supplied arbitrary names or payload text in audit.
-            audit_name = name if NAME.fullmatch(name) else "invalid_tool"
+            audit_name = name if self.registry.get(name) is not None else "unregistered_tool"
             charged = int(used < spec.budget.tool_calls and row["submission"] is None)
             code: str | None = None
             request_digest: str | None = None
@@ -268,7 +263,7 @@ class Broker:
                     output = tool.invoke(ctx, raw)
                     payload = output.model_dump(mode="json")
                     response = encode(payload)
-                    if len(response) > MAX_BYTES:
+                    if len(response) > MAX_BYTES - 4096:
                         raise ToolError("RESPONSE_TOO_LARGE")
                     if self.scheduler.clock() >= row["deadline"]:
                         raise ToolError("STALE_SESSION")
