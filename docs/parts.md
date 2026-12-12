@@ -94,7 +94,7 @@ print(cache.eligibility(part, ("maximum_supply_voltage",)))
 An explicit fetch callback can be supplied to acquire on cache miss. The caller
 must enforce URL allowlists, redirects, DNS/private-address restrictions, byte and
 time limits and task network policy. The service itself does not issue arbitrary
-HTTP requests. Failed attempts are persisted; retry must be explicit. Duplicate
+HTTP requests; use the guarded DownloadCache below for explicit acquisition. Failed attempts are persisted; retry must be explicit. Duplicate
 content is stored once even across source URLs or parts. Distinct source/revision
 records remain distinct. Upload never establishes document applicability; same
 URL with multiple content versions is ambiguous unless the caller pins source ID.
@@ -119,8 +119,65 @@ applicable source; it is a necessary local gate, not the final board approval.
 All identities explicitly tracked or acquired remain in the cache. Catalog
 query audit retains all returned supplier IDs, including rejected ones.
 
-#5's direct inference runner is not yet implemented. propose_fact is the
-structured extraction boundary, not a live agent integration. #7 must qualify
+#5's direct runner is now integrated through the operation below. propose_fact is
+still a proposal boundary, not an approval. #7 must qualify
 extraction before production. Trusted reviewer methods must not be exposed as
 unrestricted agent tools; auth enforcement belongs to orchestration. These
 services do not yet wire the gate into a global part selection workflow.
+
+
+## Guarded acquisition (opt-in)
+
+Use one shared knowledge directory for all projects on this IP. The following
+example assumes the exact source URL and host are already known. Do not use
+a new temporary root for live tests or reset the request ledger to bypass limits.
+
+```python
+from circuitcity.parts.downloads import DownloadCache
+from urllib.parse import urlsplit
+
+# Configure only explicitly reviewed supplier/manufacturer hosts.
+downloads = DownloadCache(allowed_hosts=("manufacturer.example",))
+# First try offline, including raw downloads not yet indexed.
+sid = cache.acquire(part, source, fetch=downloads.fetch, retry_failed=True)
+# Only when the operator has approved a single network request:
+# sid = cache.acquire(part, source,
+#     fetch=lambda url: downloads.fetch(url, allow_network=True), retry_failed=True)
+```
+
+No JLC/LCSC traffic in default tests. Every live GET is reserved in a shared
+SQLite ledger before execution under a Linux flock. Defaults are one in-flight
+request, >=30 seconds between starts, <=20 requests per rolling 24h, >=24h
+global cooldown on 403/429 and >=1h on 5xx or interrupted transfers. Longer
+Retry-After values win. No automatic retries, redirects, HEADs, URL discovery,
+or proxy inheritance. HTTPS, explicitly approved exact host, no query strings,
+credentials or nonstandard ports. Use trusted DNS and OS network isolation
+where appropriate; the host allowlist is not a DNS-rebinding defense.
+Separate machines/roots do not coordinate automatically.
+
+Raw responses are persisted by exact URL before extraction; completed bytes
+are reused indefinitely without freshness probes. Failed parse/indexing does
+not erase the download. Interrupted downloads retain partial bytes; a new
+explicit request can use Range/If-Range only with a strong ETag. A 200 response
+restarts safely if the server ignores Range; a mismatched 206 is rejected.
+A response with no strong validator must be restarted. No automatic fallback
+on HTTP errors. Limits are conservative local choices, not supplier quotas.
+The default size cap is 64 MiB (PDF-focused); upstream full catalog split
+archives still require explicit local acquisition/import outside this service.
+
+## Structured extraction with #5
+
+Register `register_extraction(operations)` before constructing the scheduler
+with `validators=operations.validators()`. Use `prepare_extraction` with the
+shared EvidenceCache, project scheduler, exact part/source/page, required fact
+name, a verbatim bounded excerpt, explicitly configured ExecutionProfile and
+Budget. It publishes a hashed input artifact and returns a deterministic
+TaskSpec keyed by exact excerpt/source, profile, budget and operation version.
+Enqueue it, claim it and run the configured DirectRunner or offline MockRunner.
+Complete via the scheduler before calling `store_proposal(cache, scheduler,
+task, result)`. The latter checks schema and that the quote actually occurs
+in the granted excerpt, stores an idempotent unreviewed fact, and never grants
+eligibility. Re-enqueueing an already successful identical task does not run
+it again. A missing fact is represented explicitly; human review is still
+required, and production model qualification remains #7. The current cache
+does not yet share model inference results across different projects.
