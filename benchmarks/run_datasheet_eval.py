@@ -5,12 +5,13 @@ Never contacts suppliers, verifies production applicability, or promotes facts.
 """
 import argparse
 import asyncio
+from collections import Counter
 from dataclasses import asdict
 import hashlib
 import json
 from pathlib import Path
 from statistics import median
-from uuid import uuid5, NAMESPACE_URL
+from uuid import uuid4, uuid5, NAMESPACE_URL
 
 from circuitcity.agents.runner import DirectRunner, Operations
 from circuitcity.contracts.artifacts import Artifact, ArtifactRef, ArtifactSet
@@ -35,6 +36,24 @@ def atomic_json(path, data):
     tmp.replace(path)
 
 
+# These are profile/provider failures, not engineering errors in a particular case.
+GLOBAL_FAILURES = frozenset({
+    "PROFILE_NOT_ALLOWED", "UNSUPPORTED_DIRECT_CAPABILITY", "OPERATION_NOT_REGISTERED_OR_GRANTED",
+    "EXPLICIT_TOKEN_LIMITS_REQUIRED", "OLLAMA_UNAVAILABLE", "OLLAMA_HTTP_ERROR",
+    "OLLAMA_VERSION_CHANGED", "LOCAL_MODEL_NOT_INSTALLED", "MODEL_REVISION_CHANGED",
+    "NONLOCAL_OR_UNSUPPORTED_MODEL", "INVALID_MODEL_LIST", "MODEL_IDENTITY_MISMATCH",
+    "UNKNOWN_USAGE", "INVALID_USAGE",
+})
+
+
+def print_case(row, *, cached=False):
+    label = "PASS" if row["correct"] else "FAIL"
+    code = row.get("failure_code")
+    detail = f" [{code}]" if code else ""
+    origin = " (cached)" if cached else ""
+    print(f"{row['id']}: {label}{detail} {tuple(row['reasons'])}{origin}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True, help="Persistent workspace, reuse on resume")
@@ -47,6 +66,8 @@ def main():
     parser.add_argument("--input-tokens", type=int, default=6144)
     parser.add_argument("--output-tokens", type=int, default=512)
     parser.add_argument("--seconds", type=int, default=120)
+    parser.add_argument("--retry-no-proposal", action="store_true",
+                        help="Explicitly retry terminal cases without proposals; retain original records")
     args = parser.parse_args()
 
     cases = load_cases(ROOT)
@@ -76,10 +97,22 @@ def main():
     scheduler.recover()
     project = uuid5(NAMESPACE_URL, str(work))
     rows = []
+    stop_code = None
     for case, manufacturer, excerpt in cases:
         path = work / (case.id + ".json")
-        if path.exists():
-            rows.append(json.loads(path.read_text()))
+        previous = json.loads(path.read_text()) if path.exists() else None
+        retry = bool(args.retry_no_proposal and previous is not None
+                     and previous["proposal"] is None
+                     and previous["status"] in ("failed", "blocked", "cancelled", "stale"))
+        if previous is not None and not retry:
+            rows.append(previous)
+            print_case(previous, cached=True)
+            continue
+        if stop_code is not None:
+            # Reuse all other cached results, but do not issue further requests.
+            if previous is not None:
+                rows.append(previous)
+                print_case(previous, cached=True)
             continue
         context = stable({"manufacturer": manufacturer, "mpn": case.mpn, "page": case.page,
                           "source_id": case.sha256, "name": case.question, "excerpt": excerpt})
@@ -98,6 +131,12 @@ def main():
                         payload_schema=OP.schema_name, payload_schema_version=OP.schema_version)
         scheduler.enqueue(task)
         status = scheduler.status(task_id)
+        if retry and status in ("failed", "blocked", "cancelled", "stale"):
+            history = work / "history"
+            history.mkdir(exist_ok=True)
+            atomic_json(history / f"{case.id}-{uuid4().hex}.json", previous)
+            scheduler.revise(task)
+            status = scheduler.status(task_id)
         result = None
         if status == "succeeded":
             result = scheduler.accepted(task_id)
@@ -125,10 +164,20 @@ def main():
         if status != "running":
             atomic_json(path, row)
         rows.append(row)
-        print(f"{case.id}: {'PASS' if judged.correct else 'FAIL'} {judged.reasons}", flush=True)
+        print_case(row)
+        if row["failure_code"] in GLOBAL_FAILURES:
+            stop_code = row["failure_code"]
+            print(f"Stopping new inference requests: {stop_code}", flush=True)
     usages = [r["usage"] for r in rows if r["usage"] is not None]
-    summary = {"run_id": run_id, "cases": len(rows), "correct": sum(r["correct"] for r in rows),
-               "accuracy": sum(r["correct"] for r in rows) / len(rows),
+    valid = [r for r in rows if r["proposal"] is not None]
+    summary = {"run_id": run_id, "cases": len(rows), "expected_cases": len(cases),
+               "correct": sum(r["correct"] for r in rows),
+               "accuracy": sum(r["correct"] for r in rows) / len(rows) if rows else None,
+               "valid_proposals": len(valid),
+               "proposal_accuracy": sum(r["correct"] for r in valid) / len(valid) if valid else None,
+               "failure_codes": dict(Counter(r["failure_code"] for r in rows if r["failure_code"])),
+               "stop_code": stop_code,
+               "complete": len(rows) == len(cases),
                "false_assertions": sum(r["false_assertion"] for r in rows),
                "false_acceptances": sum(r["false_acceptance"] for r in rows),
                "scheduler_accepted": sum(r["status"] == "succeeded" for r in rows),
@@ -143,7 +192,7 @@ def main():
     atomic_json(work / "report.json", {"summary": summary, "cases": rows})
     print(json.dumps(summary, indent=2))
     print(work / "report.json")
-    return 0 if summary["correct"] == len(rows) else 1
+    return 0 if summary["correct"] == len(cases) else 1
 
 
 if __name__ == "__main__":

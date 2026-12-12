@@ -255,3 +255,16 @@ Subsequent runs should omit --import-source to reuse the current snapshot
 (or pass --snapshot). This benchmarks audited indexed searches, import time,
 part counts and disk footprint without downloads. The complete upstream
 source is not committed to this repository.
+
+
+### Diagnosing evaluation execution failures
+
+The report retains stable per-case failure codes and now prints them, including
+for cached results. Provider/profile-wide failures stop new inference requests
+rather than repeating the same failure across the corpus. The summary separates
+valid proposals from execution failures; an empty proposal set has no measured
+proposal accuracy. Keep failed records for diagnosis. After fixing the underlying
+problem, rerun with the same arguments and add `--retry-no-proposal` to explicitly
+revise terminal tasks without valid proposals. Original reports are copied to
+history, successful results are reused, and the scheduler retains attempt
+history. This flag does not change the run key. No external downloads are involved.
