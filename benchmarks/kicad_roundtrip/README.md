@@ -162,3 +162,15 @@ jq 'del(.schematic_checks,.final_checks)' /tmp/cc-block-edit/report.json
 ~~~
 
 The script inspects the two root sheet file references, predicts which instances share the selected R1 definition, changes its 22k value to 33k on a copy, checks the precise netlist delta and expected stale parity count, then synchronizes only affected PCB values. If both instances share one physical sheet, both corresponding resistor values must change; if independent files, only R1 changes. Both outcomes are valid measurements, not a forced independent-copy pass. The library and the previous evidence are untouched. A later production copy-on-write operation must preserve all unrelated paths and layout and is not implemented here.
+
+## 11. Fork a linked Design Block definition
+
+User chose linked sheets during the native second insertion; shared edit and PCB sync passed. Next, test unlinking at the physical schematic-file level (not removing library association or native groups):
+
+~~~sh
+python3 -m unittest -v
+python3 fork_block.py /tmp/cc-block-edit /tmp/cc-block-fork
+jq 'del(.fork_checks,.edit_checks,.final_checks)' /tmp/cc-block-fork/report.json
+~~~
+
+This fixture-specific test keeps the selected sheet UUID and all symbol UUIDs; retargets one sheet file, allocates a new child file root UUID and prunes only active project symbol instance records. Expect fork parity zero and identical board bytes/netlist before editing; then R1 changes 33k -> 47k while R3 remains 33k. Direct PCB sync must restore parity zero without altering any geometry. Original evidence and native block library untouched. If the source uses unexpected instance records, the script rejects the fixture rather than inventing new annotation. Reopen the synced project in stock KiCad if successful to inspect the now-independent child sheets. Native groups deliberately remain unchanged; removing a group or library link is a separate operation.
