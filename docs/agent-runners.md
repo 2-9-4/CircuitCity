@@ -58,3 +58,19 @@ python benchmarks/run_agent.py --engine codex --engine-version YOUR_VERSION \
 ```
 
 Default CI runs pytest tests/test_external_runners.py using fake CLI subprocesses, actual MCP relay/host broker, and a test-only pass-through wrapper (no actual model or account). Tests cover both engines and local/native profiles, invocation config, version/usage checks, credential scrubbing, cancellation, quota/auth/unsupported errors, schema-valid sealing, scheduler gates and gateway policy. Real local and native smoke are opt-in; record exact versions, hardware and observed latency rather than claim success without evidence.
+
+## Persistent sessions (follow-up #43)
+
+The current runner is ephemeral across attempts, but each CLI invocation already supports its native multi-step tool loop. Persistent subsystem agents are required before #7 qualification. #43 will add explicit CLI-native session IDs and durable project/agent/profile-scoped context with fresh broker capabilities and current artifact revisions per attempt. No resuming arbitrary user sessions or restoring old grants. Typed decision memory and evidence handoff remain separate from opaque CLI conversation state. See #43 for resume, concurrency, cancellation, invalidation, retention and two-task native smoke acceptance criteria.
+
+## Diagnose startup before inference
+
+A zero-call failure near 0.5 s can occur during the isolated CLI version probe (broker teardown adds overhead). The runner now classifies known namespace, missing runtime, Python import and generic probe failures without recording raw stderr or secrets. To check the shared Linux prerequisite, run the following trusted diagnostic only (not an agent):
+```sh
+bwrap --unshare-all --die-with-parent --ro-bind / / -- /bin/true
+echo "namespace test exit: $?"
+command -v codex claude
+readlink -f "$(command -v codex)"
+readlink -f "$(command -v claude)"
+```
+The read-only full-root mount above is only for /bin/true and must never be used to launch an agent. If the CLI resolves outside /usr and the mounted venv, pass a narrowly scoped installed runtime directory via --runtime-root. Do not mount the project or whole home. A namespace failure must be fixed at the host sandbox policy, not by bypassing isolation.

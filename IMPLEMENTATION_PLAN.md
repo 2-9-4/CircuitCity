@@ -9,7 +9,7 @@ Start #1 and #2 concurrently. Do not start by creating agents or a full GUI.
 - #1: use real pinned KiCad 10 fixtures to determine which existing CAD tools support hierarchical sheets, repeated instances, surgical edits and native PCB/block reuse. Prove edit/save in stock KiCad and resume without data loss. Publish the backend ADR and regression fixtures.
 - #2: build a minimal installable Python package, CLI, test/CI system, project workspace and storage migrations. No provider keys needed in CI.
 - As soon as #2 is done, start #3 (contracts) and #8 (catalog). With #3 done, launch #4 (scheduler), #5 (direct inference), #12 (electrical contracts), and #13 once #1 is also done. #11 can begin when #8 finishes.
-- After #5, start #33 (MCP bridge) and #9 (datasheets, once #8 is done). After #33, #6 (external agent runners). Do not implement a bespoke multi-turn agent loop.
+- After #5, start #33 (MCP bridge) and #9 (datasheets, once #8 is done). After #33, #6 (external agent runners), then #43 (persistent engineering sessions). Do not implement a bespoke multi-turn agent loop.
 - Use fake runners and CAD/evidence fixtures to develop in parallel. Passing a mock test is not evidence that a real provider or CAD integration is qualified.
 
 ## 2. Workstreams and handoffs
@@ -18,7 +18,7 @@ Start #1 and #2 concurrently. Do not start by creating agents or a full GUI.
 | --- | --- | --- |
 | Native CAD | #1 → #13 → #14/#15 → #16 | Native KiCad edit/parse/patch, stable IDs, block assets, review fixtures |
 | Core workflow | #2 → #3 → #4 → #17 → #18 | Typed task contracts, durable scheduler, approvals and architecture DAG |
-| AI execution | #3 → #5 → #33 → #6 → #7 | Direct cheap inference, shared tools, external runner adapters, qualified profiles |
+| AI execution | #3 → #5 → #33 → #6 → #43 → #7 | Direct cheap inference, shared tools, external runner adapters, persistent engineering sessions, qualified profiles |
 | Parts knowledge | #2 → #8 → #9 → #10; #8 → #11 | Verified part/footprint lookup, facts, sourcing policies |
 | Electrical design | #3 → #12 → #14/#15 → #19 | Interface checking, topology and review, integrated schematic |
 | Schematic product | #17 → #18 → #19 → #20 → #21 → #22 | Complete reviewed schematic, BOM and first user-facing milestone |
@@ -40,7 +40,7 @@ The scheduler is always deterministic. The execution engine is distinct from the
 
 Ollama does not proxy Claude or ChatGPT subscriptions. Native-account modes are separate and subject to actual entitlement and terms. Official integration docs: [Ollama/Codex](https://docs.ollama.com/integrations/codex), [Ollama/Claude Code](https://docs.ollama.com/integrations/claude-code), [Codex platform](https://developers.openai.com/blog/codex-as-a-platform), [Claude Code](https://code.claude.com/docs/en/overview). Verify locally; do not assume feature parity or all models support tools/vision.
 
-Implementation order: #5 interfaces and mock/direct runner → #33 fixture-backed typed tool registry + local restricted MCP bridge → #6 Codex first, Claude second, both local Ollama and supported native modes → #7 measured routing policy. A runner/provider combination may be unavailable; mark it unqualified rather than block all development or silently switch to paid inference. At least one real local direct profile and one usable tool-capable agent profile should be demonstrated before claiming the AI foundation milestone; mock-only progress is allowed but not a milestone pass. Do not implement an agent loop to compensate for a model that fails qualification.
+Implementation order: #5 interfaces and mock/direct runner → #33 fixture-backed typed tool registry + local restricted MCP bridge → #6 Codex first, Claude second, both local Ollama and supported native modes → #43 durable agent sessions with per-attempt grants → #7 measured routing policy. A runner/provider combination may be unavailable; mark it unqualified rather than block all development or silently switch to paid inference. At least one real local direct profile and one usable tool-capable agent profile should be demonstrated before claiming the AI foundation milestone; mock-only progress is allowed but not a milestone pass. Do not implement an agent loop to compensate for a model that fails qualification.
 
 Shared Python service functions are authoritative. MCP transports typed tool calls for runners; deterministic tasks call those functions directly. Task-scoped grants, read-only inputs, scratch proposals, independent verification/commit, network policy and budget enforcement apply to every engine. No agent can schedule arbitrary work, grant permissions or approve results. T1 tasks should avoid the overhead of a full coding harness; T2/T3 tasks may use direct inference if sufficiently capable. Choose the cheapest demonstrated profile for each task, with bounded escalation and explicit no-paid-fallback policy.
 
@@ -56,7 +56,8 @@ Every prerequisite below is a hard completion/acceptance dependency unless expli
 | [#4](https://github.com/2-9-4/CircuitCity/issues/4) | [#3](https://github.com/2-9-4/CircuitCity/issues/3) | Durable DAG, gates and mock task execution |
 | [#5](https://github.com/2-9-4/CircuitCity/issues/5) | [#3](https://github.com/2-9-4/CircuitCity/issues/3) | Direct Ollama, mock runner, profile interface |
 | [#6](https://github.com/2-9-4/CircuitCity/issues/6) | [#5](https://github.com/2-9-4/CircuitCity/issues/5), [#33](https://github.com/2-9-4/CircuitCity/issues/33) | Existing agent runners with local and native backends |
-| [#7](https://github.com/2-9-4/CircuitCity/issues/7) | [#5](https://github.com/2-9-4/CircuitCity/issues/5), [#6](https://github.com/2-9-4/CircuitCity/issues/6) | Qualified cheap-first execution-profile routing |
+| [#43](https://github.com/2-9-4/CircuitCity/issues/43) | [#4](https://github.com/2-9-4/CircuitCity/issues/4), [#6](https://github.com/2-9-4/CircuitCity/issues/6), [#33](https://github.com/2-9-4/CircuitCity/issues/33) | Persistent agent sessions, typed handoff, fresh attempt capabilities |
+| [#7](https://github.com/2-9-4/CircuitCity/issues/7) | [#5](https://github.com/2-9-4/CircuitCity/issues/5), [#6](https://github.com/2-9-4/CircuitCity/issues/6), [#43](https://github.com/2-9-4/CircuitCity/issues/43) | Qualified cheap-first execution-profile routing |
 | [#8](https://github.com/2-9-4/CircuitCity/issues/8) | [#2](https://github.com/2-9-4/CircuitCity/issues/2) | Local indexed supplier catalog |
 | [#9](https://github.com/2-9-4/CircuitCity/issues/9) | [#3](https://github.com/2-9-4/CircuitCity/issues/3), [#5](https://github.com/2-9-4/CircuitCity/issues/5), [#8](https://github.com/2-9-4/CircuitCity/issues/8) | Verified datasheet/evidence cache, manual upload |
 | [#10](https://github.com/2-9-4/CircuitCity/issues/10) | [#1](https://github.com/2-9-4/CircuitCity/issues/1), [#9](https://github.com/2-9-4/CircuitCity/issues/9) | Part eligibility and verified KiCad assets |

@@ -237,6 +237,11 @@ class BwrapIsolation:
             if not root.exists() or control.is_relative_to(root) or socket.is_relative_to(root):
                 raise AgentError("UNSAFE_RUNTIME_MOUNT")
             args += ["--ro-bind", str(root), str(root)]
+        # Fail with an actionable code before running the CLI if its installation is not mounted.
+        executable = Path(launch.argv[0]).resolve()
+        if not executable.is_relative_to(Path("/usr")) and not any(
+                executable.is_relative_to(root.resolve()) for root in roots):
+            raise AgentError("ISOLATION_CLI_RUNTIME_NOT_MOUNTED")
         args += ["--bind", str(control), str(control),
                  "--ro-bind", str(socket.parent), str(socket.parent),
                  "--chdir", str(launch.cwd), "--"]

@@ -94,16 +94,26 @@ def _count(value: Any) -> int:
     return value
 
 
-def _failure(text: str) -> str:
+def _failure(text: str, *, phase: str = "run") -> str:
     # Inspect only in memory; no provider/agent text survives.
     lower = text.lower()
+    if "bwrap:" in lower:
+        if any(x in lower for x in ("namespace", "operation not permitted", "permission denied")):
+            return "ISOLATION_NAMESPACE_OR_PERMISSION"
+        if any(x in lower for x in ("no such file", "not found", "can't find", "cannot find")):
+            return "ISOLATION_MISSING_RUNTIME"
+        return "ISOLATION_START_FAILED"
+    if "modulenotfounderror" in lower or "error while finding module specification" in lower:
+        return "ISOLATION_PYTHON_MODULE_MISSING"
+    if any(x in lower for x in ("filenotfounderror", "error while loading shared libraries", "env: ‘node’", "env: 'node'", "env: node")):
+        return "ISOLATION_MISSING_RUNTIME"
     if any(x in lower for x in ("rate limit", "quota", "usage limit", "429", "overloaded")):
         return "QUOTA_OR_RATE_LIMIT"
     if any(x in lower for x in ("unauthorized", "authentication", "not logged in", "login required", "401", "403")):
         return "AUTH_OR_ENTITLEMENT"
     if any(x in lower for x in ("unknown option", "unexpected argument", "unsupported", "unrecognized")):
         return "UNSUPPORTED_CLI"
-    return "CLI_FAILED"
+    return "CLI_VERSION_PROBE_FAILED" if phase == "version" else "CLI_FAILED"
 
 
 def parse_usage(engine: str, raw: bytes) -> tuple[int, int]:
@@ -156,7 +166,7 @@ async def _kill(proc: asyncio.subprocess.Process) -> None:
 
 
 async def execute(launch: Launch, timeout: float,
-                  cancel: asyncio.Event | None, revoke: Callable[[], None]) -> bytes:
+                  cancel: asyncio.Event | None, revoke: Callable[[], None], *, phase: str = "run") -> bytes:
     if timeout <= 0:
         raise AgentError("DEADLINE_EXCEEDED")
     if cancel is not None and cancel.is_set():
@@ -178,7 +188,7 @@ async def execute(launch: Launch, timeout: float,
                 stdin.close()
         out, err, _, code = await asyncio.gather(_read(proc.stdout), _read(proc.stderr), send(), proc.wait())
         if code != 0:
-            raise AgentError(_failure((out + err).decode("utf-8", errors="replace")))
+            raise AgentError(_failure((out + err).decode("utf-8", errors="replace"), phase=phase))
         return out
     job = asyncio.create_task(communicate())
     stop = asyncio.create_task(cancel.wait()) if cancel is not None else None
@@ -351,7 +361,7 @@ class ExternalRunner:
                 wrapped = config.isolation.wrap(launch, control, socket, self.profile)
                 probe = replace(wrapped, argv=(*wrapped.argv[:-len(launch.argv)], launch.argv[0], "--version"), prompt=b"")
                 version = await execute(probe, min(claim.deadline-time.time(), b.wall_seconds-(time.monotonic()-tick)),
-                                        cancel, lambda: None)
+                                        cancel, lambda: None, phase="version")
                 if self.profile.engine_version not in re.findall(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.\-]+)?", version.decode("utf-8", errors="replace")):
                     raise AgentError("CLI_VERSION_CHANGED")
                 raw = await execute(wrapped, min(claim.deadline-time.time(), b.wall_seconds-(time.monotonic()-tick)),
@@ -369,7 +379,7 @@ class ExternalRunner:
         except (AgentError, ToolError) as exc:
             code = str(exc)
             status = "cancelled" if code == "CANCELLED" else "failed" if code in (
-                "CLI_FAILED", "DEADLINE_EXCEEDED", "MISSING_SUBMISSION", "INVALID_CLI_OUTPUT",
+                "CLI_FAILED", "CLI_VERSION_PROBE_FAILED", "DEADLINE_EXCEEDED", "MISSING_SUBMISSION", "INVALID_CLI_OUTPUT",
                 "CLI_OUTPUT_LIMIT", "INCOMPLETE_CLI_RESULT", "BUDGET_EXCEEDED") else "blocked"
         except (OSError, ValueError):
             code = "CONFIG_OR_LAUNCH_FAILED"

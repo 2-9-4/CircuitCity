@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 
 from circuitcity.agents.external import (
-    AgentError, CLIConfig, ExternalIsolation, ExternalRunner, build_launch, parse_usage,
+    AgentError, CLIConfig, ExternalIsolation, ExternalRunner, _failure, build_launch, parse_usage,
 )
 from circuitcity.agents.isolation import BwrapIsolation, request_body
 from circuitcity.contracts.approval import CheckResult
@@ -252,3 +252,31 @@ def test_native_and_local_explicit_opt_in(tmp_path):
         ExternalRunner(p, config, broker, {})
     with pytest.raises(ValueError):
         ExternalRunner(profile(), config, broker, {})
+
+@pytest.mark.parametrize("message,phase,code", [
+    ("bwrap: Creating new namespace failed: Operation not permitted", "version", "ISOLATION_NAMESPACE_OR_PERMISSION"),
+    ("bwrap: execvp /private/path: No such file or directory", "version", "ISOLATION_MISSING_RUNTIME"),
+    ("bwrap: unexpected failure private-secret", "version", "ISOLATION_START_FAILED"),
+    ("ModuleNotFoundError: private-secret", "version", "ISOLATION_PYTHON_MODULE_MISSING"),
+    ("unclassified private-secret", "version", "CLI_VERSION_PROBE_FAILED"),
+    ("unclassified private-secret", "run", "CLI_FAILED"),
+])
+def test_startup_failure_classification(message, phase, code):
+    assert _failure(message, phase=phase) == code
+
+
+def test_non_system_cli_requires_explicit_mount(tmp_path):
+    p = profile()
+    cli = tmp_path / "cli"
+    cli.mkdir()
+    binary = executable(cli / "codex", "print('fixture')")
+    control = tmp_path / "control"
+    control.mkdir()
+    sock = tmp_path / "bridge" / "socket"
+    sock.parent.mkdir()
+    config = CLIConfig(binary, BwrapIsolation(executable=Path(sys.executable)), cloud_disabled=True)
+    launch = build_launch(p, config, control, sock, "token", "prompt", TOOLS, 65536, 1000)
+    with pytest.raises(AgentError, match="ISOLATION_CLI_RUNTIME_NOT_MOUNTED"):
+        config.isolation.wrap(launch, control, sock, p)
+    isolated = BwrapIsolation(executable=Path(sys.executable), runtime_roots=(cli,))
+    assert str(cli) in isolated.wrap(launch, control, sock, p).argv
