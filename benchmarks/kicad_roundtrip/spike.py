@@ -53,7 +53,7 @@ def children(s):
                 raise ValueError("Unexpected closing parenthesis")
             if depth == 0:
                 closed = True
-        elif depth == 1:
+        elif depth == 1 and tok != "(":
             if root is not None:
                 raise ValueError("Unexpected root atom")
             root = tok
@@ -69,6 +69,8 @@ def note_parts(s):
     return [t for t, _, _ in children(s) if t[:3] == ("(", "text", quoted(MARK))]
 
 def add_note(s):
+    if [t for t, _, _ in list(tokens(s))[:2]] != ["(", "kicad_sch"]:
+        raise ValueError("Expected schematic root")
     list(children(s))  # reject malformed inputs before finding root end
     if note_parts(s):
         raise ValueError("Benchmark marker already exists")
@@ -192,6 +194,8 @@ def run(args):
     out = args.output.resolve()
     if out.exists() or source == out or source in out.parents or out in source.parents:
         raise ValueError("Use a fresh output directory outside the fixture tree")
+    if not args.name or Path(args.name).name != args.name or args.name in (".", ".."):
+        raise ValueError("Name must be a filename stem")
     if not source.is_dir() or not (source / (args.name + ".kicad_sch")).is_file():
         raise ValueError("Missing root schematic")
     if any(p.is_symlink() for p in source.rglob("*")):
@@ -237,10 +241,10 @@ def run(args):
                     # This flag is informational; allow whitespace immediately surrounding new node.
                     rec["marker_only_byte_insertion"] = (after[:lo].rstrip() + after[hi:].lstrip()
                         == before[:before.rfind(")")].rstrip() + before[before.rfind(")"):].lstrip())
+            rec["checks"] = checks(cli, dst, args.name, dst.parent / "evidence")
             current = manifest(dst)
             rec["changed_native_files"] = sorted(k for k in initial.keys() | current.keys()
                                                 if initial.get(k) != current.get(k))
-            rec["checks"] = checks(cli, dst, args.name, dst.parent / "evidence")
             rec["same_connectivity"] = baseline is not None and baseline == rec["checks"].get("connectivity")
             rec["note_edit_pass"] = (report["fixture"]["expected_connectivity"]
                 and rec["unrelated_objects_preserved"] and rec["same_connectivity"]
