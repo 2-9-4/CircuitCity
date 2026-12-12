@@ -16,7 +16,10 @@ class Handler(socketserver.BaseRequestHandler):
                 selector.register(remote, selectors.EVENT_READ, self.request)
                 while True:
                     for key, _ in selector.select():
-                        data = key.fileobj.recv(65536)
+                        source = key.fileobj
+                        if not isinstance(source, socket.socket):
+                            return
+                        data = source.recv(65536)
                         if not data:
                             return
                         key.data.sendall(data)

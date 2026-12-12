@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import json
 import os
+import re
 from pathlib import Path
 import signal
 import sys
@@ -278,7 +279,7 @@ class ExternalRunner:
                     or profile.model_revision is None or not DIGEST.fullmatch(profile.model_revision)
                     or profile.backend_version is None):
                 raise ValueError("Pinned installed local model and cloud-disabled daemon required")
-        elif (profile.auth != "native_account" or profile.billing != "subscription"
+        elif (not isinstance(config.isolation, ExternalIsolation) or profile.auth != "native_account" or profile.billing != "subscription"
               or not config.native_account_enabled):
             raise ValueError("Only explicitly enabled native subscription profiles or local Ollama")
 
@@ -323,7 +324,7 @@ class ExternalRunner:
             prompt += _json({"task": str(spec.task_id), "inputs": spec.inputs.model_dump(mode="json"),
                              "read_paths": spec.grant.read_files, "scratch_paths": spec.grant.scratch_write_files,
                              "payload_schema": spec.payload_schema, "payload_schema_version": spec.payload_schema_version})
-            from circuitcity.agents.isolation import BwrapIsolation, local_gateway
+            from circuitcity.agents.isolation import BwrapIsolation, local_gateway, verify_local
             with ExitStack() as stack:
                 control = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="cc-agent-")))
                 socket = stack.enter_context(host_bridge(self.broker))
@@ -335,15 +336,25 @@ class ExternalRunner:
                     config = replace(config, endpoint="http://127.0.0.1:11434")
                 launch = build_launch(self.profile, config, control, socket, token, prompt,
                                       tools, b.context_tokens, b.output_tokens)
+                if isinstance(config.isolation, BwrapIsolation):
+                    for root in config.isolation.runtime_roots:
+                        root = root.resolve()
+                        if (self.broker.scheduler.db.is_relative_to(root)
+                                or self.broker.scheduler.work.is_relative_to(root)):
+                            raise AgentError("UNSAFE_RUNTIME_MOUNT")
                 if self.profile.backend == "ollama_local" and not isinstance(config.isolation, BwrapIsolation):
                     # Trusted custom launcher must forward this socket to isolated loopback:11434.
                     launch = replace(launch, env=dict(launch.env, CIRCUITCITY_OLLAMA_SOCKET=str(control / "ollama.sock")))
                 wrapped = config.isolation.wrap(launch, control, socket, self.profile)
+                probe = replace(wrapped, argv=(*wrapped.argv[:-len(launch.argv)], launch.argv[0], "--version"), prompt=b"")
+                version = await execute(probe, min(claim.deadline-time.time(), b.wall_seconds-(time.monotonic()-tick)),
+                                        cancel, lambda: None)
+                if self.profile.engine_version not in re.findall(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.\-]+)?", version.decode("utf-8", errors="replace")):
+                    raise AgentError("CLI_VERSION_CHANGED")
                 raw = await execute(wrapped, min(claim.deadline-time.time(), b.wall_seconds-(time.monotonic()-tick)),
                                     cancel, lambda: self.broker.revoke(claim.attempt_id))
                 counts = parse_usage(self.profile.engine, raw)
                 if self.profile.backend == "ollama_local":
-                    from circuitcity.agents.isolation import verify_local
                     verify_local(self.profile, self.config.endpoint, claim.deadline)
             if counts[0] > b.input_tokens or counts[1] > b.output_tokens:
                 raise AgentError("BUDGET_EXCEEDED")

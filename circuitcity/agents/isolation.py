@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
 import json
-import os
 from pathlib import Path
 import socketserver
 import sys
@@ -233,7 +232,7 @@ class BwrapIsolation:
             roots.append(Path(sys.prefix))
         for root in roots:
             root = root.resolve()
-            if root in (Path("/"), Path("/home"), Path.home(), Path("/mnt"), Path("/tmp"), Path("/etc")):
+            if root in (Path("/"), Path("/home"), Path.home(), Path("/mnt"), Path("/tmp"), Path("/etc"), Path("/run"), Path("/var")):
                 raise AgentError("UNSAFE_RUNTIME_MOUNT")
             if not root.exists() or control.is_relative_to(root) or socket.is_relative_to(root):
                 raise AgentError("UNSAFE_RUNTIME_MOUNT")
