@@ -36,6 +36,8 @@ mypy
 python benchmarks/run_fixtures.py
 # Optional native oracle; requires exactly KiCad 10.0.9:
 python benchmarks/run_fixtures.py --native --output /tmp/cc-native-result
+# Or omit --output to retain a uniquely named scratch directory under /tmp:
+python benchmarks/run_fixtures.py --native
 ```
 
-Default CI installs dependencies over the network, then runs tests without network access or provider credentials. Offline installation itself requires a pre-populated wheelhouse. The fixture runner validates all committed fixture checksums, runs the existing issue #1 pure-Python unittest suite, and only executes the native oracle on explicit request and a scratch copy. The pin is an upstream patch version, not a distribution package hash; no claim that every CAD operation is qualified. The blank initializer needs separate native opening/export smoke testing on the pinned release. Do not confuse offline tests with native KiCad validation.
+Default CI installs dependencies over the network, then runs tests without network access or provider credentials. Offline installation itself requires a pre-populated wheelhouse. The fixture runner validates all committed fixture checksums, runs the existing issue #1 pure-Python unittest suite, and only executes the native oracle on explicit request and a scratch copy. The pin is an upstream patch version, not a distribution package hash; no claim that every CAD operation is qualified. Native mode also creates a fresh workspace and exports its netlist, ERC and DRC reports using the pinned CLI; violations on a blank board are not execution failures. The runner retains the output directory (including fixture/report.json and workspace-smoke/report.json) on success or failure. Remove it manually when finished. GUI edit/save validation is separate. Do not confuse offline tests with native KiCad validation.
