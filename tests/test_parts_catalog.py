@@ -89,3 +89,22 @@ def test_failed_refresh_does_not_replace_snapshot(tmp_path):
     assert new != old
     assert cat.search().candidates[0]["assembly_stock"] == 12
     assert cat.search(snapshot=old).candidates[0]["assembly_stock"] == 300
+
+
+def test_catalog_benchmark_import_and_reuse(tmp_path):
+    import json
+    import subprocess
+    import sys
+    source = tmp_path / "catalog.sqlite3"
+    make_source(source)
+    script = Path(__file__).resolve().parents[1] / "benchmarks/run_catalog_benchmark.py"
+    command = [sys.executable, str(script), "--knowledge-root", str(tmp_path / "knowledge")]
+    first = json.loads(subprocess.run(command + ["--import-source", str(source),
+                        "--source-url", "https://example.com/cache.zip"], check=True,
+                        capture_output=True, text=True).stdout)
+    assert first["part_count"] == 4 and first["network_requests"] == 0
+    assert first["import_seconds"] is not None and first["queries"]
+    source.unlink()
+    second = json.loads(subprocess.run(command, check=True, capture_output=True, text=True).stdout)
+    assert second["snapshot"] == first["snapshot"]
+    assert second["import_seconds"] is None and second["network_requests"] == 0

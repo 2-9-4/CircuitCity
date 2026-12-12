@@ -4,6 +4,7 @@
 No download, no implicit refresh, no supplier requests.
 """
 import argparse
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -33,7 +34,7 @@ def main():
     else:
         version = args.snapshot or cat.current()
     # _open validates snapshot identity and opens read-only.
-    with cat._open(version) as db:
+    with closing(cat._open(version)) as db:
         metadata = dict(db.execute("SELECT key,value FROM meta"))
         counts = dict(db.execute("SELECT present,count(*) FROM parts GROUP BY present"))
         categories = list(db.execute("SELECT category,count(*) AS n FROM parts WHERE present=1 "
