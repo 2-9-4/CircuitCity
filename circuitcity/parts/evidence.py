@@ -262,11 +262,11 @@ class EvidenceCache:
 
     def propose_fact(self, part: PartIdentity, source_id: str, *, name: str, value: str,
                      page: int, locator: str, quote: str, conditions: str,
-                     proposed_by: str) -> str:
+                     proposed_by: str, fact_id: str | None = None) -> str:
         """Structured extraction boundary for #5. A proposal alone never satisfies a gate."""
         if not all(s.strip() for s in (name, value, locator, quote, conditions, proposed_by)):
             raise ValueError("Fact requires value, page locator, quote and conditions")
-        fact_id = uuid4().hex
+        fact_id = fact_id or uuid4().hex
         with closing(self._db()) as db, db:
             row = self._page(db, source_id, page)
             if row["manufacturer"] != part.manufacturer or quote not in row["text"]:
