@@ -8,11 +8,11 @@ Use KiCad CLI as the independent headless netlist/ERC/DRC oracle. Compare surgic
 
 | Candidate | License (upstream declared; verify exact pinned commit and bundled dependencies) | Current documented scope | Qualification |
 |---|---|---|---|
-| [kicad-sch-api](https://github.com/circuit-synth/kicad-sch-api) | MIT | schematic parsing, hierarchy, text, wire edits; older versions explicitly documented | 0.5.6 fails strict note preservation on KiCad 10.0.9; semantic impact pending |
+| [kicad-sch-api](https://github.com/circuit-synth/kicad-sch-api) | MIT | schematic parsing, hierarchy, text, wire edits; older versions explicitly documented | 0.5.6 fails strict note preservation on KiCad 10.0.9; drops explicit show_name/do_not_autoplace flags; defaults not verified |
 | [kicad-tools](https://github.com/2AMLogic/kicad-tools) | MIT | schematic/PCB parsing, geometry/routing, verification; check maintenance at pinned revision | CLI probes documented; edit adapter pending |
 | [Gordian](https://github.com/Gordian-EDA/agent) | Apache-2.0 | deterministic compiler/placement/routing driven by design intent; inspect reusable primitives | no native surgical edit proven |
 | [KiCad pcbnew / IPC](https://dev-docs.kicad.org/en/apis-and-binding/) | KiCad GPL family; bindings separately licensed; check exact components | legacy board SWIG API and live IPC; [KiCad 10 IPC plugin support is PCB-editor only](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/) | pending, no assumed schematic CRUD |
-| Direct structural patch | project code; no new dependency | narrow byte-preserving insertion; unknown objects retained | note experiment passed twice on KiCad 10.0.9 |
+| Direct structural patch | project code; no new dependency | narrow byte-preserving insertion; unknown objects retained | note and shared-definition value edits passed on KiCad 10.0.9 |
 | [atopile](https://github.com/atopile/atopile) | audit before reuse | algorithm reference only | no mandatory runtime or compiler |
 
 Sources: [KiCad 10 CLI](https://docs.kicad.org/10.0/en/cli/cli.html), [native schematic format](https://dev-docs.kicad.org/en/file-formats/sexpr-schematic/), [sch-api API](https://github.com/circuit-synth/kicad-sch-api/blob/main/docs/API_REFERENCE.md). Upstream documentation and claims are not measurements. Record last commit/release dates, SHA, license text and transitive licenses during local pinning; no maintenance ranking yet.
@@ -24,3 +24,5 @@ See benchmarks/kicad_roundtrip/README.md for the fixture, commands and remaining
 ## Measured outcomes
 
 [Initial user-reported measurement](../../benchmarks/kicad_roundtrip/results/2026-12-12-note-edit.md): direct editing passed twice; sch-api 0.5.6 preserved connectivity but rewrote existing objects. Provisional preference: direct structural edits for authoritative writes; candidate libraries remain useful for reads, algorithms and proposals, subject to further tests. Definition identity is source sheet + symbol UUID; instance identity includes hierarchical UUID path. Do not infer a unique symbol instance from symbol UUID alone. Full qualification remains open.
+
+[Shared-definition value edit and detailed note diffs](../../benchmarks/kicad_roundtrip/results/2026-12-12-value-edit.md): direct changed only the intended definition and both instances, preserving connectivity. Two stale PCB parity findings detected as expected. sch-api discards explicit fields; unrestricted existing-file serialization is not acceptable under current preservation policy. Board sync experiment pending.

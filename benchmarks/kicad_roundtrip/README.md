@@ -65,3 +65,29 @@ python3 followup.py /tmp/cc-run-ksa /tmp/cc-run-value
 ~~~
 
 No need to recreate the fixture or install any package. Inspect /tmp/cc-run-value/note-object-diffs.json for UUID-matched token diffs and anonymous objects; inspect report.json for affected refs R1/R3, expected_netlist_match and value_edit_pass. This changes just the Value token for one physical definition; both instances must change to 22k while R2/R4 remain 10k. The board is untouched intentionally. Copy the follow-up project before opening it in stock KiCad, run F8 to update the PCB, save, close, and preserve the before/after files and DRC report for the next experiment. A value-only pass does not establish PCB synchronization or manual GUI round-trip fidelity.
+
+## 6. PCB synchronization experiment
+
+From the successful value-edit output:
+
+~~~sh
+python3 -m unittest -v
+python3 board_sync.py /tmp/cc-run-value /tmp/cc-run-board
+~~~
+
+Optional, if the system Python can import pcbnew (do not pip-install a random similarly named package):
+
+~~~sh
+/usr/bin/python3 -c 'import pcbnew; print(pcbnew.GetBuildVersion())'
+python3 board_sync.py /tmp/cc-run-value /tmp/cc-run-board-pcbnew --pcbnew-python /usr/bin/python3
+~~~
+
+The direct path checks both reference and hierarchical schematic path before replacing only the two footprint Value tokens. The pcbnew worker uses LoadBoard/SetValue/SaveBoard on an independent copy; the comparator reports differences from the exact expected direct patch. Strict failure can reflect harmless serialization; inspect the diffs. Ordinary rule entries are compared conservatively when recognized (null means schema not checked). Parity must be zero; the initial expected parity count is two. No routing or topology changes are attempted.
+
+For the real stock GUI reference, open /tmp/cc-run-board/gui-input/project/fixture.kicad_pro, update PCB from schematic (F8, inspect the proposed changes), save and close all editors. Then:
+
+~~~sh
+python3 board_sync.py /tmp/cc-run-value /tmp/cc-run-board-gui --gui-project /tmp/cc-run-board/gui-input/project
+~~~
+
+Send report.json from each run (or the compact backend summaries if large). The original value-run project stays untouched. Do not edit the baseline; if the optional worker fails, send worker.json. This is value-only synchronization, not general PCB update or Design Block qualification.
