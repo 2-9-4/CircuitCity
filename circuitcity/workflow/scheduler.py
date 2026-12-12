@@ -512,6 +512,15 @@ class Scheduler:
             children = {r[0] for r in c.execute("SELECT id FROM workflow_tasks WHERE parent_id=?", (row["id"],))}
             self._invalidate(c, children, "parent cancelled")
 
+    def attempt_checks(self, attempt_id: UUID) -> CheckSet | None:
+        """Trusted host diagnostic: check records even when a proposal was rejected."""
+        with self._tx() as c:
+            row = c.execute("SELECT checks FROM workflow_attempts WHERE id=?",
+                            (str(attempt_id),)).fetchone()
+            if row is None:
+                raise ValueError("Unknown attempt")
+            return load_record(CheckSet, row["checks"]) if row["checks"] else None
+
     def accepted(self, task_id: UUID) -> TaskResult:
         with self._tx() as c:
             row = self._task(c, str(task_id))
