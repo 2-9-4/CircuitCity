@@ -1,15 +1,18 @@
-# Human-reviewed ground truth
+# Independent reference answers
 
-Do not generate expected answers from the model being evaluated. Each future
-case should identify document SHA-256, exact applicable ordering code, physical
-PDF page (1-based, not printed page label), table/section locator, requested
-fact, expected numeric value and unit/qualifier, conditions, and acceptable
-quote span or manually verified source coordinates. Include unsupported facts
-(expected abstention), wrong package/suffix cases, and misleading min/typ/max
-rows. Keep this metadata separate from unmodified third-party PDF bytes.
+cases.json contains revision-pinned cases curated from the exact committed
+PDF page text in offline CI. No model inference was used to generate reference
+answers. These are text-based checks, not visual verification of package
+drawings or full electrical qualification.
 
-The current corpus tests validate document identity, page extraction, search,
-content deduplication and fail-closed applicability. They do not qualify
-electrical fact extraction; add reviewed cases after the exact revisions are
-pinned. The manifest's MPN field is a candidate identity, not an assertion
-that every revision is applicable.
+Each case identifies the source SHA-256, exact candidate identity, physical
+page, excerpt anchor and bounds, question, expected value/units, supporting
+text, conditions, locator and rationale. An empty value list means expected
+abstention on that bounded excerpt, not a claim that the entire PDF lacks the
+fact. Wrong MPN and unsupported absolute maximum cases intentionally contain
+nearby tempting values.
+
+Do not generate expected answers from the model being evaluated. Future
+cases should cover visually verified pin/pad tables, package ordering codes,
+temperature/voltage qualifiers, min/typ/max rows and local-only documents.
+Keep reference metadata separate from original unmodified third-party PDFs.

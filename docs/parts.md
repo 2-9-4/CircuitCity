@@ -238,3 +238,20 @@ case records and exact extracted excerpt hashes. Keep --work and arguments
 unchanged to resume; accepted outputs and completed case records are reused.
 A changed config creates a distinct run. No automatic failed-task retry or
 provider fallback. Use one evaluation process per work directory.
+
+
+## Full-catalog performance check (local file only)
+
+If an existing complete source-db-v2 SQLite file is available, import it
+explicitly and measure the real catalog once:
+
+```sh
+python benchmarks/run_catalog_benchmark.py \
+  --import-source /path/to/cache.sqlite3 \
+  --source-url https://yaqwsx.github.io/jlcparts/data/cache.zip
+```
+
+Subsequent runs should omit --import-source to reuse the current snapshot
+(or pass --snapshot). This benchmarks audited indexed searches, import time,
+part counts and disk footprint without downloads. The complete upstream
+source is not committed to this repository.
