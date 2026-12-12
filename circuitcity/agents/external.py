@@ -15,6 +15,7 @@ import time
 from typing import Any, Literal, Protocol
 from uuid import uuid4
 
+from circuitcity.contracts.artifacts import Artifact
 from circuitcity.contracts.profiles import ExecutionProfile
 from circuitcity.contracts.tasks import Provenance, TaskResult, Usage
 from circuitcity.providers.ollama import DIGEST, local_model, local_origin
@@ -164,16 +165,17 @@ async def execute(launch: Launch, timeout: float,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE, start_new_session=True)
     assert proc.stdin and proc.stdout and proc.stderr
+    stdin = proc.stdin
     async def communicate() -> bytes:
         assert proc.stdin and proc.stdout and proc.stderr
         async def send() -> None:
             try:
-                proc.stdin.write(launch.prompt)
-                await proc.stdin.drain()
+                stdin.write(launch.prompt)
+                await stdin.drain()
             except (BrokenPipeError, ConnectionResetError):
                 pass
             finally:
-                proc.stdin.close()
+                stdin.close()
         out, err, _, code = await asyncio.gather(_read(proc.stdout), _read(proc.stderr), send(), proc.wait())
         if code != 0:
             raise AgentError(_failure((out + err).decode("utf-8", errors="replace")))
@@ -217,6 +219,7 @@ def build_launch(profile: ExecutionProfile, config: CLIConfig, control: Path,
     relay = str(Path(sys.executable).absolute())
     local = profile.backend == "ollama_local"
     assert profile.model is not None
+    argv: tuple[str, ...]
     if profile.engine == "codex":
         codex_home = home / ".codex"
         codex_home.mkdir(mode=0o700)
@@ -296,7 +299,7 @@ class ExternalRunner:
         code: str | None = None
         status: Literal["proposed", "failed", "blocked", "cancelled"] = "blocked"
         proposal = None
-        artifacts = ()
+        artifacts: tuple[Artifact, ...] = ()
         try:
             spec.check_profile(self.profile)
             if spec.preferred_profile_id not in (None, self.profile.profile_id) or spec.preferred_tier != self.profile.tier:

@@ -117,8 +117,8 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, output_l
                   max_requests: int, deadline: float) -> Iterator[Path]:
     verify_local(profile, endpoint, deadline)
     origin = local_origin(endpoint)
-    model = profile.model
-    assert model is not None
+    assert profile.model is not None
+    model: str = profile.model
     lock = Lock()
     used = 0
 
@@ -220,9 +220,9 @@ class BwrapIsolation:
                 "--cap-drop", "ALL", "--proc", "/proc", "--dev", "/dev",
                 "--tmpfs", "/tmp", "--dir", "/etc", "--dir", "/run"]
         # Trusted system runtime. No global CLI configs, home, /var, /mnt or /run sockets.
-        for root in ("/usr", "/bin", "/lib", "/lib64", "/etc/ld.so.cache"):
-            if Path(root).exists():
-                args += ["--ro-bind", root, root]
+        for system_path in ("/usr", "/bin", "/lib", "/lib64", "/etc/ld.so.cache"):
+            if Path(system_path).exists():
+                args += ["--ro-bind", system_path, system_path]
         package = Path(__file__).resolve().parents[1]
         args += ["--ro-bind", str(package), "/opt/cc/circuitcity"]
         env = dict(launch.env, PYTHONPATH="/opt/cc", CIRCUITCITY_OLLAMA_SOCKET=str(control / "ollama.sock"))
