@@ -15,9 +15,19 @@ import sys
 from spike import children, tokens, quoted, read_native, write_native, manifest, checks, fixture_check
 
 def uuid_of(obj):
-    fields = [t[2] for t, _, _ in children(obj)
-              if len(t) == 4 and t[:2] == ("(", "uuid")]
-    return fields[0].strip('"') if len(fields) == 1 else None
+    # Objects such as (text "note" ...) have positional atoms before fields.
+    # The root schematic parser rejects these, so scan depth locally.
+    seq = [t for t, _, _ in tokens(obj)]
+    depth = 0
+    fields = []
+    for i, t in enumerate(seq):
+        if t == "(":
+            if depth == 1 and seq[i+1:i+2] == ["uuid"] and seq[i+3:i+4] == [")"]:
+                fields.append(seq[i+2].strip('"'))
+            depth += 1
+        elif t == ")":
+            depth -= 1
+    return fields[0] if len(fields) == 1 else None
 
 def object_index(s):
     result = {}
@@ -94,7 +104,7 @@ def run(args):
     if version != old_report["version"]:
         raise ValueError("KiCad version differs from previous run")
     baseline = old_report["baseline"]["connectivity"]
-    if not old_report["fixture"]["expected_connectivity"] or not fixture_check({"components": [(c[0], c[1], c[2], tuple(tuple(x) for x in c[3]), c[4]) for c in baseline["components"]], "nets": baseline["nets"]})["expected_connectivity"]:
+    if not old_report["fixture"]["expected_connectivity"] or not fixture_check({"components": [(c[0], c[1], c[2], tuple(tuple(x) for x in c[3]), c[4]) for c in baseline["components"]], "nets": [(name, [tuple(node) for node in nodes]) for name, nodes in baseline["nets"]]})["expected_connectivity"]:
         raise ValueError("Expected repeated-sheet fixture did not pass")
     selected = [c for c in baseline["components"] if c[0] == args.ref]
     if len(selected) != 1:
