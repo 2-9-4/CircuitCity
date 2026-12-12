@@ -78,9 +78,11 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
 
         async def chat(self, request):
             calls.append(request)
+            assert "[2] supply max 5 V" in request.user
+            assert "Question:" in request.user
             if fail[0]:
                 raise BackendError("OLLAMA_HTTP_ERROR_CHAT_500")
-            return ChatResponse(json.dumps({"found": True, "value": "5 V", "conditions": "25 C",
+            return ChatResponse(json.dumps({"value": "5 V", "conditions": "25 C",
                                             "first_line": 2, "last_line": 2}),
                                 Usage(input_tokens=100, output_tokens=20,
                                       tool_calls=0, cost_usd_micros=0))
@@ -114,7 +116,7 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
 def test_line_addressing_does_not_make_wrong_claims_correct():
     from circuitcity.parts.extraction import LineProposal, resolve_lines
 
-    decision = LineProposal(found=True, value="5 V", conditions="25 C",
+    decision = LineProposal(value="5 V", conditions="25 C",
                             first_line=2, last_line=2)
     fact = resolve_lines(decision, TEXT, 1)
     assert score(CASE, TEXT, fact, accepted=True, source_locator=fact.locator).correct

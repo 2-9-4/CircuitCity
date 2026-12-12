@@ -305,3 +305,19 @@ abstention expectations are still checked. Previous runs remain preserved
 and are not comparable as identical protocols. This is not model qualification:
 a valid line selection can still support the wrong value, and human review
 remains mandatory. The benchmark records raw decisions and resolved facts.
+
+
+### v4 extraction prompt and input rendering
+
+The real v3 qwen3:4b run returned 17 valid proposals but abstained on all
+17 cases (0/13 positive, 4/4 negative). The v4 operation eliminates the
+redundant early found boolean and uses empty value plus zero line bounds
+for abstention. A trusted operation-specific renderer presents the checked
+input as readable numbered text rather than JSON encoded inside another
+JSON string. The question follows the evidence, with balanced positive
+and negative examples unrelated to the test corpus. Source lines are
+still untrusted and only granted hash-checked bytes reach the renderer.
+Other runner operations keep the default input format. Contradictory
+abstentions fail closed. No reference answers changed; positive recall
+and negative accuracy are reported separately. The new protocol gets a
+new run ID. Its actual model performance has not yet been measured.

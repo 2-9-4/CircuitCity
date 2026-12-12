@@ -37,7 +37,7 @@ def test_extraction_scheduler_resume(tmp_path, line, valid):
     assert prepare_extraction(cache, scheduler, **kwargs) == task
     scheduler.enqueue(task)
     runner = MockRunner(profile, ops, {OP.operation: json.dumps(dict(
-        found=True, value="12 V", first_line=line, last_line=line, conditions="25 C")).encode()})
+        value="12 V", first_line=line, last_line=line, conditions="25 C")).encode()})
     result = asyncio.run(runner.run(scheduler.claim()))
     status = scheduler.complete(result)
     if not valid:
@@ -62,17 +62,17 @@ def test_extraction_schema_has_bounded_grammar_and_local_validation():
     from circuitcity.parts.extraction import LineProposal
 
     schema = OP.model.model_json_schema()
-    assert OP.version == "3" and OP.schema_version == 3
+    assert OP.version == "4" and OP.schema_version == 4
     assert max(prop.get("maxLength", 0) for prop in schema["properties"].values()) <= 1024
     with pytest.raises(ValidationError):
-        LineProposal(found=True, value="x"*513, first_line=1, last_line=1, conditions="25 C")
+        LineProposal(value="x"*513, first_line=1, last_line=1, conditions="25 C")
 
 
 def test_line_evidence_preserves_exact_source_and_abstains():
     from circuitcity.parts.extraction import LineProposal, context_excerpt, line_records, resolve_lines
     text = "Table 4: Limits\n   Vmax    12 V\n   at 25 C\n"
     assert context_excerpt({"lines": line_records(text)}) == text
-    decision = LineProposal(found=True, value="12 V", conditions="25 C",
+    decision = LineProposal(value="12 V", conditions="25 C",
                             first_line=1, last_line=3)
     fact = resolve_lines(decision, text, 7)
     assert fact.quote == text.strip()
@@ -81,5 +81,18 @@ def test_line_evidence_preserves_exact_source_and_abstains():
     for first, last in [(0, 2), (3, 2), (2, 4)]:
         with pytest.raises(ValueError, match="range"):
             resolve_lines(decision.model_copy(update={"first_line": first, "last_line": last}), text, 7)
-    abstain = resolve_lines(decision.model_copy(update={"found": False}), text, 7)
+    abstain = resolve_lines(LineProposal(value="", first_line=0, last_line=0, conditions=""), text, 7)
     assert not abstain.found and not abstain.value and not abstain.quote
+
+
+def test_source_renderer_is_readable_and_preserves_line_numbers():
+    import json
+    from circuitcity.parts.extraction import line_records, render_source
+    context = {"manufacturer": "Example", "mpn": "ABC", "name": "Maximum voltage?",
+               "lines": line_records("Table 1\n   Vmax   12 V\n")}
+    rendered = render_source([{"text": json.dumps(context)}])
+    assert '[2]    Vmax   12 V' in rendered
+    assert 'Question: "Maximum voltage?"' in rendered
+    assert rendered.index("[2]") < rendered.index("Question:")
+    with pytest.raises(ValueError):
+        render_source([])

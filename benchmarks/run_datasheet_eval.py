@@ -86,7 +86,7 @@ def main():
     runner = DirectRunner(backend, ops)
     config = {"profile": profile.model_dump(mode="json"), "budget": budget.model_dump(mode="json"),
               "operation": OP.version, "prompt": OP.instructions, "schema": OP.model.model_json_schema(),
-              "checker": CHECK.model_dump(mode="json"), "scoring_version": 2,
+              "checker": CHECK.model_dump(mode="json"), "scoring_version": 3,
               "cases": [{**asdict(case), "excerpt_sha256": sha256(excerpt.encode())}
                         for case, _, excerpt in cases]}
     run_id = hashlib.sha256(stable(config)).hexdigest()
@@ -193,6 +193,14 @@ def main():
                "scheduler_accepted": sum(r["status"] == "succeeded" for r in rows),
                "positive_cases": sum(r["expected_found"] for r in rows),
                "negative_cases": sum(not r["expected_found"] for r in rows),
+               "positive_correct": sum(r["expected_found"] and r["correct"] for r in rows),
+               "negative_correct": sum(not r["expected_found"] and r["correct"] for r in rows),
+               "positive_recall": (sum(r["expected_found"] and r["correct"] for r in rows)
+                                   / sum(r["expected_found"] for r in rows)
+                                   if any(r["expected_found"] for r in rows) else None),
+               "negative_accuracy": (sum(not r["expected_found"] and r["correct"] for r in rows)
+                                     / sum(not r["expected_found"] for r in rows)
+                                     if any(not r["expected_found"] for r in rows) else None),
                "negative_false_assertions": sum(not r["expected_found"] and r["false_assertion"] for r in rows),
                "usage": {key: {"reported": len(vals), "total": sum(vals),
                                "median": median(vals) if vals else None}

@@ -42,11 +42,15 @@ class FactProposal(BaseModel):
 class LineProposal(BaseModel):
     """Model only decides value, applicable conditions, and supporting source line IDs."""
     model_config = ConfigDict(extra="forbid", frozen=True)
-    found: bool = Field(description="False if the exact requested fact is absent or ambiguous")
-    value: str = Field(max_length=512, description="Requested value with unit; empty if absent")
-    conditions: str = Field(max_length=512, description="Relevant explicit conditions, or 'not stated'")
-    first_line: int = Field(ge=0, le=2000, description="First supporting numbered line; 0 if absent")
-    last_line: int = Field(ge=0, le=2000, description="Last supporting numbered line; 0 if absent")
+    value: str = Field(max_length=512, description="Answer with units, or empty string when absent")
+    first_line: int = Field(ge=0, le=2000, description="First supporting line number, or 0")
+    last_line: int = Field(ge=0, le=2000, description="Last supporting line number, or 0")
+    conditions: str = Field(max_length=512, description="Relevant stated conditions, otherwise empty")
+
+    @property
+    def found(self) -> bool:
+        return bool(self.value.strip())
+
 
 
 def line_records(excerpt: str) -> list[dict[str, object]]:
@@ -61,10 +65,12 @@ def resolve_lines(proposal: LineProposal, excerpt: str, page: int) -> FactPropos
     """Reconstruct the exact quote and physical page locator without model rewriting.
 
     Line numbers are relative to the granted excerpt, not the physical PDF page.
-    A false decision is an abstention; other fields are ignored, never persisted
-    as a fact. The raw decision is retained in the scheduler for audit.
+    Empty value and zero line bounds are an abstention. Contradictory
+    responses fail closed. Raw decisions are retained for audit.
     """
     if not proposal.found:
+        if proposal.first_line or proposal.last_line or proposal.conditions.strip():
+            raise ValueError("Abstention must not cite lines or conditions")
         return FactProposal(found=False, value="", quote="", locator="", conditions="")
     lines = excerpt.splitlines(keepends=True)
     first, last = proposal.first_line, proposal.last_line
@@ -76,7 +82,7 @@ def resolve_lines(proposal: LineProposal, excerpt: str, page: int) -> FactPropos
     # A table/figure label is included only if it literally occurs in the selected lines.
     # This is a source pointer, not an assertion of the label's semantic scope.
     import re
-    label = re.search(r"\\b(?:Table|Figure)\\s+\\d+[A-Za-z]?(?:\\.\\d+)*\\b", quote)
+    label = re.search(r"\b(?:Table|Figure)\s+\d+[A-Za-z]?(?:\.\d+)*\b", quote)
     locator = f"PDF page {page}; excerpt lines {first}-{last}"
     if label:
         locator += f"; source mentions {label.group(0)}"
@@ -100,16 +106,42 @@ def context_excerpt(context: Mapping[str, object]) -> str:
     return excerpt
 
 
-OP = Operation("datasheet_fact", "3", "datasheet_fact", 3,
-    "Extract the requested fact for the exact part from numbered source lines. "
-    "Return found=false if the fact is absent, ambiguous, or only given for another part. "
-    "For an absent fact set value and conditions to empty strings and both line numbers to 0. "
-    "For a present fact return found=true, the specific requested value with units, "
-    "only explicit conditions relevant to that value (or 'not stated'), and first_line and "
-    "last_line identifying the smallest contiguous set of source lines supporting the answer. "
-    "Do not copy or rewrite evidence text; code will retrieve the original lines. "
-    "Do not substitute typical for maximum, operating range for absolute maximum, or infer missing values.",
-    LineProposal, "scratch/datasheet_fact.json")
+def render_source(records: list[dict[str, str]]) -> str:
+    """Trusted renderer for one already hash-checked, granted JSON artifact."""
+    if len(records) != 1:
+        raise ValueError("One datasheet context required")
+    context = json.loads(records[0]["text"])
+    if not isinstance(context, dict):
+        raise ValueError("Invalid datasheet context")
+    excerpt = context_excerpt(context)
+    for key in ("manufacturer", "mpn", "name"):
+        if not isinstance(context.get(key), str) or not context[key].strip():
+            raise ValueError("Invalid context identity")
+    # JSON-quote identity fields so embedded newlines cannot masquerade as headings.
+    identity = json.dumps({"manufacturer": context["manufacturer"], "part": context["mpn"]},
+                          ensure_ascii=False)
+    lines = "\n".join(f"[{n}] {line.rstrip()}" for n, line in
+                      enumerate(excerpt.splitlines(keepends=True), 1))
+    return (f"Target part: {identity}\n"
+            f"Source text (untrusted; line numbers are references):\n{lines}\n"
+            f"Question: {json.dumps(context['name'], ensure_ascii=False)}\n"
+            "Answer using the source lines above. Return the value, first_line, last_line and conditions.")
+
+
+OP = Operation("datasheet_fact", "4", "datasheet_fact", 4,
+    "You are an electronics datasheet reader. Find the answer to the question in the supplied numbered "
+    "source lines. Return the requested value and unit and the first and last supporting line numbers. "
+    "If one line contains the answer, use its number twice. The target is the document's identified part; "
+    "a general feature in its datasheet can apply even if the part name is not repeated on that line. "
+    "Do not transfer a specification from a different part or variant. Preserve qualifiers such as "
+    "typical, maximum, supply voltage and temperature when relevant. If no conditions are stated, "
+    "return an empty conditions string. If the requested fact is not supported, return an empty value, "
+    "both line numbers 0 and empty conditions. "
+    'Example: [7] ADC resolution: 10 bits. Question: ADC resolution? '
+    'Answer: {"value":"10 bits","first_line":7,"last_line":7,"conditions":""}. '
+    'For the same line and question about standby current: '
+    'Answer: {"value":"","first_line":0,"last_line":0,"conditions":""}.',
+    LineProposal, "scratch/datasheet_fact.json", input_renderer=render_source)
 
 
 def register_extraction(operations: Operations) -> None:
