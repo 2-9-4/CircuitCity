@@ -225,7 +225,7 @@ def build_launch(profile: ExecutionProfile, config: CLIConfig, control: Path,
         text += f'model_context_window = {context}\n'
         text += '[features]\nmulti_agent = false\nshell_tool = false\n'
         if local:
-            text += f'\nmodel_provider = "cc_ollama"\n'
+            text += '\nmodel_provider = "cc_ollama"\n'
             # Put root configuration before tables (TOML table scope).
             text = 'model_provider = "cc_ollama"\n' + text.replace('\nmodel_provider = "cc_ollama"\n', '\n')
             text += '\n[model_providers.cc_ollama]\nname = "Ollama"\nwire_api = "responses"\n'
