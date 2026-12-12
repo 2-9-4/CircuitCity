@@ -1,6 +1,6 @@
 # ADR 0001 — Native KiCad editing backends
 
-Status: backend direction selected for production implementation on KiCad 10.0.9; #1 remains open for fixture collection and explicit disposition of unmeasured candidates. Not a qualification of every operation.
+Status: accepted backend direction for production implementation on KiCad 10.0.9, pending PR review/merge. Not a qualification of every operation.
 
 ## Decision under test
 
@@ -43,4 +43,13 @@ See benchmarks/kicad_roundtrip/README.md for the fixture, commands and remaining
 
 ## Selected implementation direction
 
-Direct token-preserving native schematic edits and deterministic object generation; independent KiCad CLI oracle; native Design Blocks for reusable assets; optional pcbnew subprocess for demonstrated board operations on 10.0.9; future IPC adapter for migration. Never require legacy SWIG indefinitely or accept third-party whole-file rewriting without fixture-backed preservation. See [candidate review](../../benchmarks/kicad_roundtrip/results/2026-12-12-candidate-review.md) for upstream snapshots, licenses, maintenance indicators, reuse candidates and unmeasured limitations. Keep native F8 as topology fallback until an automated topology adapter is tested. Use independent copies by default, explicit linked definitions and verified leaf fork. Layout rules and internal group arrangement deferred to production. Do not block schematic adapter implementation on optional routing/IPC evaluations, but do not claim the entire comparison complete. Issue remains open for permanent native fixtures and disposition of remaining runtime comparisons.
+Direct token-preserving native schematic edits and deterministic object generation; independent KiCad CLI oracle; native Design Blocks for reusable assets; optional pcbnew subprocess for demonstrated board operations on 10.0.9; future IPC adapter for migration. Never require legacy SWIG indefinitely or accept third-party whole-file rewriting without fixture-backed preservation. See [candidate review](../../benchmarks/kicad_roundtrip/results/2026-12-12-candidate-review.md) for upstream snapshots, licenses, maintenance indicators, reuse candidates and unmeasured limitations. Keep native F8 as topology fallback until an automated topology adapter is tested. Use independent copies by default, explicit linked definitions and verified leaf fork. Layout rules and internal group arrangement deferred to production. Do not block schematic adapter implementation on optional routing/IPC evaluations, but do not claim the entire comparison complete. Permanent native fixtures are now committed, with seven hashes matching prior reports and four newly recorded baseline hashes. Optional runtime comparisons are explicitly deferred to the production use cases below; no unmeasured backend is approved as an authoritative writer.
+
+## Handoff and remaining qualification
+
+- #13: production typed schematic operations, pin geometry/arrangement (compare kicad-tools/Gordian where useful), hash/lock/rollback, semantic conflicts; carry forward deterministic label orientation, sheet title centering and compact boxes. Direct backend selected for existing-file writes. No requirement to run alternative whole-file serializers in production.
+- #16: native Design Block insertion and metadata, preferred group inside ordinary subsheet, independent/linked options, leaf fork generalization, verify native layout association.
+- #25/#26/#27: automated PCB topology, block transforms, complex geometry/routing and optional kicad-tools, Gordian and IPC runtime trials before use. Evaluate licenses at pinned revisions; KiCad 10 SWIG only behind optional adapter.
+- #2/#31: automated regression replay and CI/toolchain pinning. The fixture bytes are verified against recorded hashes where available; no fresh checkout replay claimed.
+
+The initial spike demonstrates the chosen architecture; remaining runtime alternatives are explicitly not qualified and not prerequisites to #13. See fixtures/SHA256SUMS under the benchmark directory.

@@ -205,3 +205,7 @@ git status --short "$f"
 ~~~
 
 Inspect project config, sheet references, native block metadata for private data/absolute paths. Do not commit global library tables or machine-specific local files. The blocktest fixture is the successful linked insertion before value edits. If a project depends on custom assets, include the necessary portable assets explicitly. Stage only reviewed fixtures and commit/push to the spike branch. Then rerun the initial note benchmark from the committed original fixture to a fresh output directory. No need to repeat the GUI experiments. Remaining kicad-tools read probes and Gordian/IPC experiments can be separately scoped; record unmeasured as such. Do not claim tests passed merely because source docs describe an API.
+
+### Committed fixture status
+
+The 11 native/metadata fixture files are now checked in at fixtures/. Seven previously reported hashes match; the remaining four blocktest files have newly recorded baseline hashes. Verify from fixtures/ with `sha256sum -c SHA256SUMS`. The historical capture steps above are retained for provenance only. See fixtures/README.md for replay notes. No fresh checkout replay is claimed. Production use of unmeasured alternatives requires targeted qualification in #13, #16, #25–#27 as applicable; see ADR handoff.
