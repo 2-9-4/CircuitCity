@@ -1,0 +1,56 @@
+# Native CAD spike — issue #1
+
+This is a runnable starting point, not a completed backend qualification. It is intentionally independent of the package bootstrap in #2. Python 3.10+, stock KiCad 10.0.x, no model or API key. The initial fixture is authored in stock KiCad rather than guessing its current file format. Use a disposable project; never point candidate tools at your production project.
+
+## 1. Create the fixture (once)
+
+1. In KiCad Manager create a project named **fixture** outside this repository, e.g. /tmp/cc-fixture/fixture. Use the directory containing fixture.kicad_pro and fixture.kicad_sch for PROJECT below.
+2. Open the root schematic and create sheet A with filename channel.kicad_sch. Inside A place two vertical Device:R resistors (pin 1 up, pin 2 down), both 10k, with Resistor_SMD:R_0805_2012Metric footprints. Connect the lower pin of the first to the upper pin of the second, add local label MID to that wire. Connect the upper pin of the first to a hierarchical passive label IN, and the lower pin of the second to OUT.
+3. In the root, add a second sheet B pointing to the *same* channel.kicad_sch. Import sheet pins IN and OUT on both sheets. Wire A's pins to distinct local labels A_IN/A_OUT and B's to B_IN/B_OUT. Do not join A and B nets. Annotate by sheet (R1/R2 on A, R3/R4 on B; correct manually if needed). Make sure pin 1 of R1 and R3 is the IN side. The expected netlist is exactly four resistors and six nets (two series junctions and four endpoints). Single-pin endpoint ERC warnings are intentional; this is not a manufacturable circuit.
+4. Put a root text note HUMAN_ROOT and a child note HUMAN_CHILD somewhere visible; draw a graphic line or rectangle on each. Save all. Update PCB from Schematic (F8), place four footprints, add a rectangular Edge.Cuts outline, route the two MID connections; add some silk text and a zone if desired. Save and close all KiCad editors. Keep all project/library assets local; stock library tables may refer to the installed libraries.
+5. Optional but recommended: archive this initial project separately. Open the original in stock KiCad again, move a sheet and its attached wires without disconnecting them, change HUMAN_ROOT, move one PCB footprint (repair its routing), change the silk note, save, close. Run the benchmark on this post-human-edit project. The test compares against the *saved human edits*, not the original geometry.
+
+## 2. Run the benchmark
+
+From the repo root (Linux example; use your actual fixture directory and exact installed KiCad patch version):
+
+~~~sh
+cd benchmarks/kicad_roundtrip
+python3 -m unittest -v
+kicad-cli --version
+python3 spike.py /tmp/cc-fixture/fixture /tmp/cc-run-direct --version "$(kicad-cli --version)"
+~~~
+
+The output directory must not exist and must not be inside the source project. The script refuses other KiCad major/minor versions, symlinks and visible lock files. Keep editors closed; no attempt is made to lock concurrent editors. It creates independent project copies and leaves the original untouched.
+
+Optional schematic API trial, in a dedicated virtual environment:
+
+~~~sh
+python3 -m venv /tmp/cc-sch-api
+/tmp/cc-sch-api/bin/pip install kicad-sch-api
+/tmp/cc-sch-api/bin/pip freeze > /tmp/cc-sch-api-freeze.txt
+/tmp/cc-sch-api/bin/python spike.py /tmp/cc-fixture/fixture /tmp/cc-run-ksa --version "$(kicad-cli --version)" --backends direct sch-api
+~~~
+
+Pin the exact package version or upstream commit in the final evidence. Candidate code is optional and may fail against KiCad 10. The direct case inserts one native text object; the library case uses its documented text collection. Neither is allowed to change other native files. The comparison conservatively checks the multiset of immediate S-expression objects, including all nested tokens and UUIDs; formatting between tokens is ignored but changed token values, nested order, added/deleted objects are flagged. This is not a complete semantic equivalence engine. The native XML netlist compares references, values, footprints, instance paths, timestamps and named pin memberships, and validates the expected fixture wiring. Native ERC and DRC with schematic parity are recorded separately; status clean/violations/execution_failed is not a claim about electrical function. A note-edit pass does not imply ERC/DRC passed. The script exits nonzero for failed note experiments.
+
+Inspect report.json, each project's files and evidence/*.log.json, netlist.xml, erc.json, drc.json. Reopen each passing project in stock KiCad, confirm notes/geometry, save, rerun on a fresh copy if desired (remove the CC_SPIKE_ADDED_NOTE marker first). Preserve evidence before saving. Report human verification separately; no automatic GUI claim.
+
+## 3. Remaining experiments / how to extend
+
+| Experiment | Direct | sch-api | kicad-tools | Gordian | pcbnew | IPC |
+|---|---|---|---|---|---|---|
+| Create hierarchy and repeated sheet | manual fixture | pending | pending | pending | N/A | pending/unsupported schematic CRUD |
+| Note insertion | runnable | runnable | pending | pending | N/A | pending/unsupported schematic CRUD |
+| Existing note change / move symbol / add wire | pending | pending | pending | pending | N/A | pending |
+| Native netlist/ERC/DRC parity | CLI oracle | CLI oracle | CLI oracle | CLI oracle | CLI oracle | CLI oracle |
+| PCB targeted edit / update from schematic | manual baseline | pending | pending | pending | pending | pending |
+| Native Design Block save/insert twice | manual protocol below | pending | pending | pending | pending | pending |
+
+For the next adapter use a separate environment with kicad-tools pinned to a version or Git SHA. The documented CLI read probes: kct symbols ROOT, kct nets ROOT, kct bom ROOT, kct erc ROOT, kct drc BOARD. Save logs and pip freeze; do not treat a root-only symbol count as proof of hierarchical traversal. Implement its note edit via a documented API, then add it to apply_backend and the choices; use identical oracle checks. Gordian is an agent/compiler architecture, not yet an established file editor: inspect its deterministic Rust primitives first, and avoid paid inference in the benchmark. Use pcbnew only if import succeeds under the KiCad-distributed interpreter; record version and test LoadBoard/SaveBoard on copies before targeted footprint movement. For IPC use official kicad-python in a separate environment with the KiCad 10 PCB editor open on a scratch copy and API enabled. Confirm board document, change one silk text or footprint, save in GUI, compare native objects and DRC. Record unavailable APIs explicitly rather than substituting a different test.
+
+Design Block manual protocol: save a selected two-resistor channel as a native Design Block, including its layout if supported by the installed release. Insert it twice in a fresh project, annotate, update PCB, check independent refs, paths and connectivity, unique UUIDs and transformed geometry. Edit one inserted block and ensure the other is unaffected (or record actual sharing semantics). Store the library asset, before/after project snapshots and CLI logs. Test schematic-to-PCB update with a changed footprint or additional resistor, verify unrelated routing, placement, zones and UUIDs preserved. Seed a disconnected pin and clearance violation to verify oracle behavior. Do not close #1 until all hard gates in DESIGN.md are verified or explicitly rejected with evidence and an alternate route.
+
+## 4. Evidence to commit
+
+Commit the saved native fixture (after removing user-specific local settings, backups and lock files), exact tool version and candidate lock/freeze or commit SHA, report JSON, native diffs, relevant ERC/DRC logs, manual outcomes and the ADR. Avoid machine-specific absolute library paths. Keep all outcomes, including failures. No private design data.
