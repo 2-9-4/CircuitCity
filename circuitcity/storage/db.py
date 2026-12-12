@@ -50,8 +50,13 @@ MIGRATIONS: dict[Store, tuple[tuple[str, ...], ...]] = {
         )""",
         """CREATE TABLE workflow_rounds (
             group_id TEXT NOT NULL REFERENCES workflow_iterations(id), ordinal INTEGER NOT NULL,
-            tasks BLOB NOT NULL, fingerprint TEXT NOT NULL,
+            tasks BLOB NOT NULL, fingerprint TEXT,
             PRIMARY KEY(group_id, ordinal)
+        )""",
+        """CREATE TABLE workflow_round_tasks (
+            task_id TEXT PRIMARY KEY REFERENCES workflow_tasks(id),
+            group_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+            FOREIGN KEY(group_id,ordinal) REFERENCES workflow_rounds(group_id,ordinal)
         )""",
         "CREATE INDEX workflow_dependents ON workflow_dependencies(prerequisite_id)",
         "CREATE INDEX workflow_task_status ON workflow_tasks(status)",

@@ -248,7 +248,7 @@ def test_iteration_persistence_convergence_and_cap(h):
     s = h.scheduler
     def round(group, value):
         t = h.spec()
-        s.enqueue(t)
+        s.enqueue_round(group, (t,))
         result = h.result(s.claim(), json.dumps({"value": value}).encode())
         assert s.complete(result) == "succeeded"
         return s.record_round(group, (t.task_id,), ArtifactSet(artifacts=(result.artifacts[0].ref,)))
@@ -263,6 +263,7 @@ def test_iteration_persistence_convergence_and_cap(h):
     assert round(group, 2) == "blocked"
     with pytest.raises(ValueError):
         round(group, 3)
+    assert s.claim() is None
 
 
 def test_budget_and_wrong_checker_identity(h):
@@ -277,3 +278,24 @@ def test_budget_and_wrong_checker_identity(h):
     claim = s.claim()
     h.now += 11
     assert s.complete(h.result(claim)) == "failed"
+
+def test_iteration_reservation_atomic_idempotent_and_stale(h):
+    s = h.scheduler
+    group = uuid4()
+    s.start_iteration(group, 2)
+    a, b = h.spec(), h.spec()
+    assert s.enqueue_round(group, (a,)) == 1
+    assert s.enqueue_round(group, (a,)) == 1
+    with pytest.raises(ValueError):
+        s.enqueue_round(group, (b,))
+    with pytest.raises(ValueError):
+        s.status(b.task_id)
+    claim = s.claim()
+    res = h.result(claim)
+    assert s.complete(res) == "succeeded"
+    assert s.record_round(group, (a.task_id,), ArtifactSet(artifacts=(res.artifacts[0].ref,))) == "running"
+    new = artifact(b'{"value":3}', h.input.path, h.input.ref.artifact_id)
+    s.publish(new, b'{"value":3}', expected=h.input.ref)
+    assert s.iteration_status(group) == "stale"
+    with pytest.raises(ValueError):
+        s.enqueue_round(group, (b,))

@@ -151,6 +151,8 @@ class Scheduler:
                 accepted_artifacts=NULL WHERE id=?""", (id,))
             if row["status"] != "stale":
                 self._state(c, id, "stale", reason)
+            c.execute("""UPDATE workflow_iterations SET status='stale' WHERE id IN
+                (SELECT group_id FROM workflow_round_tasks WHERE task_id=?)""", (id,))
             todo.extend(r[0] for r in c.execute(
                 "SELECT task_id FROM workflow_dependencies WHERE prerequisite_id=? UNION "
                 "SELECT id FROM workflow_tasks WHERE parent_id=?", (id, id)))
@@ -188,39 +190,43 @@ class Scheduler:
     def enqueue(self, spec: TaskSpec, *, parent: UUID | None = None,
                 approval_required: bool = False) -> UUID:
         """Idempotent exact registration; prerequisite tasks must already exist."""
-        id = str(spec.task_id)
         with self._tx() as c:
-            existing = c.execute("SELECT * FROM workflow_tasks WHERE id=?", (id,)).fetchone()
-            bound = c.execute("SELECT value FROM project_meta WHERE key='workflow_project_id'").fetchone()
-            if bound is None:
-                c.execute("INSERT INTO project_meta VALUES('workflow_project_id',?)", (str(spec.project_id),))
-            elif bound[0] != str(spec.project_id):
-                raise ValueError("Scheduler database belongs to another project")
-            required = approval_required or spec.risk == "high"
-            parent_id = str(parent) if parent else None
-            if existing:
-                if (existing["spec"] != spec.canonical_bytes() or existing["parent_id"] != parent_id
-                        or bool(existing["approval_required"]) != required):
-                    raise ValueError("Task ID already registered with different definition")
-                return spec.task_id
-            depth = 1
-            if parent_id:
-                p = self._task(c, parent_id)
-                if p["project_id"] != str(spec.project_id):
-                    raise ValueError("Cross-project parent")
-                depth = int(p["depth"]) + 1
-            if depth > 2:
-                raise ValueError("Maximum task nesting depth is two")
-            for dep in spec.prerequisites:
-                if self._task(c, str(dep))["project_id"] != str(spec.project_id):
-                    raise ValueError("Cross-project dependency")
-            c.execute("""INSERT INTO workflow_tasks(id,project_id,spec,status,parent_id,depth,approval_required)
-                VALUES(?,?,?,?,?,?,?)""", (id, str(spec.project_id), spec.canonical_bytes(),
-                "queued", parent_id, depth, int(required)))
-            c.executemany("INSERT INTO workflow_dependencies VALUES(?,?)",
-                          ((id, str(dep)) for dep in spec.prerequisites))
-            self._event(c, id, "queued", "registered")
+            return self._enqueue(c, spec, parent, approval_required)
+
+    def _enqueue(self, c: sqlite3.Connection, spec: TaskSpec, parent: UUID | None,
+                 approval_required: bool) -> UUID:
+        id = str(spec.task_id)
+        existing = c.execute("SELECT * FROM workflow_tasks WHERE id=?", (id,)).fetchone()
+        bound = c.execute("SELECT value FROM project_meta WHERE key='workflow_project_id'").fetchone()
+        if bound is None:
+            c.execute("INSERT INTO project_meta VALUES('workflow_project_id',?)", (str(spec.project_id),))
+        elif bound[0] != str(spec.project_id):
+            raise ValueError("Scheduler database belongs to another project")
+        required = approval_required or spec.risk == "high"
+        parent_id = str(parent) if parent else None
+        if existing:
+            if (existing["spec"] != spec.canonical_bytes() or existing["parent_id"] != parent_id
+                    or bool(existing["approval_required"]) != required):
+                raise ValueError("Task ID already registered with different definition")
             return spec.task_id
+        depth = 1
+        if parent_id:
+            p = self._task(c, parent_id)
+            if p["project_id"] != str(spec.project_id):
+                raise ValueError("Cross-project parent")
+            depth = int(p["depth"]) + 1
+        if depth > 2:
+            raise ValueError("Maximum task nesting depth is two")
+        for dep in spec.prerequisites:
+            if self._task(c, str(dep))["project_id"] != str(spec.project_id):
+                raise ValueError("Cross-project dependency")
+        c.execute("""INSERT INTO workflow_tasks(id,project_id,spec,status,parent_id,depth,approval_required)
+            VALUES(?,?,?,?,?,?,?)""", (id, str(spec.project_id), spec.canonical_bytes(),
+            "queued", parent_id, depth, int(required)))
+        c.executemany("INSERT INTO workflow_dependencies VALUES(?,?)",
+                      ((id, str(dep)) for dep in spec.prerequisites))
+        self._event(c, id, "queued", "registered")
+        return spec.task_id
 
     def revise(self, spec: TaskSpec) -> None:
         """Explicit rebase of stale/blocked/failed/cancelled work; never auto-reset budgets."""
@@ -274,6 +280,11 @@ class Scheduler:
                 spec = self._spec(row)
                 id = row["id"]
                 if not self._deps_ready(c, id):
+                    continue
+                group = c.execute("""SELECT g.status FROM workflow_round_tasks r
+                    JOIN workflow_iterations g ON r.group_id=g.id WHERE r.task_id=?""",
+                    (id,)).fetchone()
+                if group is not None and group["status"] != "running":
                     continue
                 if not self._current(c, spec.inputs):
                     self._invalidate(c, {id}, "input revisions unavailable or stale")
@@ -521,6 +532,41 @@ class Scheduler:
             c.execute("INSERT INTO workflow_iterations(id,max_rounds,status) VALUES(?,?,'running')",
                       (str(group_id), max_rounds))
 
+    def enqueue_round(self, group_id: UUID, specs: tuple[TaskSpec, ...]) -> int:
+        """Atomically reserve one bounded round and register its topologically ordered tasks."""
+        if not specs or len({spec.task_id for spec in specs}) != len(specs):
+            raise ValueError("Round requires distinct task identities")
+        with self._tx() as c:
+            g = c.execute("SELECT * FROM workflow_iterations WHERE id=?", (str(group_id),)).fetchone()
+            if g is None or g["status"] != "running" or g["rounds"] >= g["max_rounds"]:
+                raise ValueError("Iteration group not running or cap exhausted")
+            ordinal = int(g["rounds"]) + 1
+            task_ids = json.dumps([str(spec.task_id) for spec in specs])
+            pending = c.execute("SELECT * FROM workflow_rounds WHERE group_id=? AND ordinal=?",
+                                (str(group_id), ordinal)).fetchone()
+            if pending is not None:
+                if pending["tasks"] != task_ids or any(
+                        self._task(c, str(spec.task_id))["spec"] != spec.canonical_bytes() for spec in specs):
+                    raise ValueError("Another round already reserved")
+                return ordinal
+            if any(c.execute("SELECT 1 FROM workflow_tasks WHERE id=?",
+                             (str(spec.task_id),)).fetchone() for spec in specs):
+                raise ValueError("Round must use fresh task IDs")
+            c.execute("INSERT INTO workflow_rounds VALUES(?,?,?,NULL)",
+                      (str(group_id), ordinal, task_ids))
+            for spec in specs:
+                self._enqueue(c, spec, None, False)
+                c.execute("INSERT INTO workflow_round_tasks VALUES(?,?,?)",
+                          (str(spec.task_id), str(group_id), ordinal))
+            return ordinal
+
+    def iteration_status(self, group_id: UUID) -> str:
+        with self._tx() as c:
+            g = c.execute("SELECT status FROM workflow_iterations WHERE id=?", (str(group_id),)).fetchone()
+            if g is None:
+                raise ValueError("Unknown iteration group")
+            return str(g["status"])
+
     def record_round(self, group_id: UUID, tasks: tuple[UUID, ...], state: ArtifactSet) -> str:
         """Trusted planner supplies the comparable state for a completed round."""
         if not tasks or len(set(tasks)) != len(tasks) or not state.artifacts:
@@ -529,11 +575,11 @@ class Scheduler:
             g = c.execute("SELECT * FROM workflow_iterations WHERE id=?", (str(group_id),)).fetchone()
             if g is None or g["status"] != "running":
                 raise ValueError("Iteration group not running")
-            previous: set[str] = set()
-            for r in c.execute("SELECT tasks FROM workflow_rounds WHERE group_id=?", (str(group_id),)):
-                previous.update(json.loads(r[0]))
-            if previous & {str(t) for t in tasks}:
-                raise ValueError("Each iteration must use fresh task IDs")
+            ordinal = int(g["rounds"]) + 1
+            pending = c.execute("SELECT * FROM workflow_rounds WHERE group_id=? AND ordinal=?",
+                                (str(group_id), ordinal)).fetchone()
+            if pending is None or json.loads(pending["tasks"]) != [str(t) for t in tasks]:
+                raise ValueError("Round must match the reserved task identities and order")
             rows = [self._task(c, str(t)) for t in tasks]
             if any(r["status"] != "succeeded" for r in rows) or len({r["project_id"] for r in rows}) != 1:
                 raise ValueError("Round tasks must all be accepted in one project")
@@ -542,11 +588,10 @@ class Scheduler:
                 raise ValueError("Round state must be current accepted output")
             # Planner supplies stable role order; compare corresponding bytes, not new IDs.
             fingerprint = sha256(json.dumps([a.sha256 for a in state.artifacts]).encode())
-            ordinal = g["rounds"] + 1
             status = ("converged" if g["fingerprint"] == fingerprint else
                       "blocked" if ordinal >= g["max_rounds"] else "running")
-            c.execute("INSERT INTO workflow_rounds VALUES(?,?,?,?)",
-                      (str(group_id), ordinal, json.dumps([str(t) for t in tasks]), fingerprint))
+            c.execute("UPDATE workflow_rounds SET fingerprint=? WHERE group_id=? AND ordinal=?",
+                      (fingerprint, str(group_id), ordinal))
             c.execute("UPDATE workflow_iterations SET rounds=?,fingerprint=?,status=? WHERE id=?",
                       (ordinal, fingerprint, status, str(group_id)))
             return status
