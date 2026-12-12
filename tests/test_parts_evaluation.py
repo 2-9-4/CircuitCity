@@ -50,3 +50,61 @@ def test_pinned_ground_truth():
         "rp2040", "rp2350", "pico2", "rp2040-hardware"}
     for case, _, excerpt in cases:
         assert excerpt and case.sha256 and case.review
+
+
+def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
+    import importlib.util
+    import json
+    from pathlib import Path
+    import sys
+
+    from circuitcity.contracts.tasks import Usage
+    from circuitcity.providers.base import BackendError, ChatResponse
+
+    script = Path(__file__).resolve().parents[1] / "benchmarks/run_datasheet_eval.py"
+    spec = importlib.util.spec_from_file_location("eval_cli_fixture", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    cases = [(CASE, "Example", make_excerpt(CASE, TEXT)),
+             (replace(CASE, id="second", question="Other supply max"), "Example",
+              make_excerpt(CASE, TEXT))]
+    monkeypatch.setattr(module, "load_cases", lambda _: cases)
+    calls = []
+    fail = [True]
+
+    class Backend:
+        def __init__(self, profile, **kwargs):
+            self.profile = profile
+
+        async def chat(self, request):
+            calls.append(request)
+            if fail[0]:
+                raise BackendError("OLLAMA_HTTP_ERROR")
+            return ChatResponse(PROPOSAL.model_dump_json(),
+                                Usage(input_tokens=100, output_tokens=20,
+                                      tool_calls=0, cost_usd_micros=0))
+
+    monkeypatch.setattr(module, "OllamaBackend", Backend)
+    args = [str(script), "--work", str(tmp_path), "--model", "test:1b",
+            "--digest", "a"*64, "--version", "1", "--confirm-cloud-disabled"]
+    monkeypatch.setattr(sys, "argv", args)
+    assert module.main() == 1
+    assert len(calls) == 1
+    assert "OLLAMA_HTTP_ERROR" in capsys.readouterr().out
+    report = next(tmp_path.glob("*/report.json"))
+    summary = json.loads(report.read_text())["summary"]
+    assert summary["valid_proposals"] == 0
+    assert summary["proposal_accuracy"] is None
+    assert summary["failure_codes"] == {"OLLAMA_HTTP_ERROR": 1}
+    assert summary["complete"] is False
+
+    fail[0] = False
+    monkeypatch.setattr(sys, "argv", args + ["--retry-no-proposal"])
+    assert module.main() == 0
+    assert len(calls) == 3
+    assert len(list(report.parent.glob("history/*.json"))) == 1
+    summary = json.loads(report.read_text())["summary"]
+    assert summary["complete"] and summary["correct"] == 2
+    monkeypatch.setattr(sys, "argv", args)
+    assert module.main() == 0
+    assert len(calls) == 3
