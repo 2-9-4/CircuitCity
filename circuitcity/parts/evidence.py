@@ -215,7 +215,7 @@ class EvidenceCache:
         row = db.execute("""SELECT p.text,s.manufacturer,s.kind,s.hash FROM sources s
             JOIN pages p ON p.hash=s.hash WHERE s.id=? AND p.page=?""",
             (source_id, page)).fetchone()
-        if row is None:
+        if not isinstance(row, sqlite3.Row):
             raise ValueError("Unknown source or page")
         return row
 
@@ -246,9 +246,14 @@ class EvidenceCache:
                 raise ValueError("An applicable manufacturer datasheet is required")
             if quote not in row["text"]:
                 raise ValueError("Applicability quote is not on cited page")
-            if method == "exact" and not re.search(
-                    r"(?<![\w./+-])" + re.escape(part.mpn) + r"(?![\w./+-])", quote):
-                raise ValueError("Exact ordering code not in quote")
+            if method == "exact":
+                # A clipped quote must not turn ABC123X into the exact MPN ABC123.
+                page_text = str(row["text"])
+                tokens = tuple(re.finditer(
+                    r"(?<![\w./+-])" + re.escape(part.mpn) + r"(?![\w./+-])", page_text))
+                if not any(q.start() <= token.start() and token.end() <= q.end()
+                           for q in re.finditer(re.escape(quote), page_text) for token in tokens):
+                    raise ValueError("Exact ordering code not in quote")
             if method == "ordering_code" and part.mpn not in rationale:
                 raise ValueError("Ordering-code rationale must identify the exact MPN")
             db.execute("INSERT INTO applicability VALUES (?,?,?,?,?,?,?,?)",
@@ -285,7 +290,10 @@ class EvidenceCache:
                              (fact_id,)).fetchone()
             if row is None or row["proposed_by"] == reviewer or row["reviewer"] is not None:
                 raise ValueError("Independent reviewer required for an unreviewed fact")
-            db.execute("UPDATE facts SET reviewer=? WHERE id=?", (reviewer, fact_id))
+            changed = db.execute("UPDATE facts SET reviewer=? WHERE id=? AND reviewer IS NULL",
+                                 (reviewer, fact_id))
+            if changed.rowcount != 1:
+                raise ValueError("Fact was already reviewed")
 
     def facts(self, part: PartIdentity) -> tuple[dict[str, Any], ...]:
         with closing(self._db()) as db:
