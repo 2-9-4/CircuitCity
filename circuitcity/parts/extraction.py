@@ -23,7 +23,9 @@ class FactProposal(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     found: bool
     value: str = Field(max_length=512)
-    quote: str = Field(max_length=4096)
+    # Keep grammar repetition bounds below known llama.cpp limits; local validation
+    # still enforces the exact cap independently of the provider.
+    quote: str = Field(max_length=1024)
     locator: str = Field(max_length=256)
     conditions: str = Field(max_length=1024)
 
@@ -37,10 +39,10 @@ class FactProposal(BaseModel):
         return self
 
 
-OP = Operation("datasheet_fact", "1", "datasheet_fact", 1,
+OP = Operation("datasheet_fact", "2", "datasheet_fact", 2,
     "Extract only the requested fact for the exact part from the supplied single page excerpt. "
     "If absent or ambiguous, return found=false and empty strings. If present, return found=true "
-    "with value including units, a contiguous verbatim quote, actual table/section locator, "
+    "with value including units, a short contiguous verbatim quote (at most 1024 characters), actual table/section locator, "
     "and explicit operating conditions (or 'not stated' if absent). Do not infer or invent.",
     FactProposal, "scratch/datasheet_fact.json")
 

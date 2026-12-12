@@ -55,3 +55,15 @@ def test_extraction_scheduler_resume(tmp_path, quote, valid):
         assert cache.eligibility(part, ("vmax",)).status == "eligible"
     scheduler.enqueue(task)
     assert scheduler.claim() is None
+
+
+def test_extraction_schema_has_bounded_grammar_and_local_validation():
+    from pydantic import ValidationError
+    from circuitcity.parts.extraction import FactProposal
+
+    schema = OP.model.model_json_schema()
+    assert OP.version == "2" and OP.schema_version == 2
+    assert max(prop.get("maxLength", 0) for prop in schema["properties"].values()) <= 1024
+    with pytest.raises(ValidationError):
+        FactProposal(found=True, value="5 V", quote="x"*1025,
+                     locator="Table 1", conditions="25 C")

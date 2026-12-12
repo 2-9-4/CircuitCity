@@ -260,8 +260,10 @@ class DirectRunner:
             return result("proposed", artifact=artifact)
         except BackendError as exc:
             code = str(exc)
-            if code in ("OLLAMA_UNAVAILABLE", "OLLAMA_HTTP_ERROR", "INCOMPLETE_GENERATION",
-                        "INVALID_PROVIDER_JSON", "INVALID_PROVIDER_RESPONSE", "INVALID_ASSISTANT_MESSAGE"):
+            if (code.startswith("OLLAMA_HTTP_ERROR_")
+                    or code in ("OLLAMA_UNAVAILABLE", "OLLAMA_HTTP_ERROR", "INCOMPLETE_GENERATION",
+                                "INVALID_PROVIDER_JSON", "INVALID_PROVIDER_RESPONSE",
+                                "INVALID_ASSISTANT_MESSAGE")):
                 return result("failed", code)
             return result("blocked", code)
         except (ValidationError, ValueError, UnicodeError, OSError):

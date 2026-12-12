@@ -268,3 +268,18 @@ problem, rerun with the same arguments and add `--retry-no-proposal` to explicit
 revise terminal tasks without valid proposals. Original reports are copied to
 history, successful results are reused, and the scheduler retains attempt
 history. This flag does not change the run key. No external downloads are involved.
+
+
+### Ollama structured-output compatibility
+
+The v1 datasheet fact schema allowed a quote of up to 4096 characters.
+llama.cpp versions have rejected large string maxLength grammar repetition
+bounds (see ggml-org/llama.cpp issues #25746 and #26596). The v2 operation
+and payload schema cap quotes at 1024 characters, keep independent local
+Pydantic validation and require a short contiguous supporting quote. This is
+a suspected compatibility fix, not a confirmed diagnosis of the user's
+daemon. Non-200 responses now retain only the fixed API endpoint and
+HTTP status (e.g. OLLAMA_HTTP_ERROR_CHAT_500); no raw response bodies are
+stored. The schema change produces a new benchmark run identity; prior
+failed results and PDFs are preserved. No external request, automatic
+model download, schema-free fallback, or automatic retry is introduced.

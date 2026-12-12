@@ -79,7 +79,7 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
         async def chat(self, request):
             calls.append(request)
             if fail[0]:
-                raise BackendError("OLLAMA_HTTP_ERROR")
+                raise BackendError("OLLAMA_HTTP_ERROR_CHAT_500")
             return ChatResponse(PROPOSAL.model_dump_json(),
                                 Usage(input_tokens=100, output_tokens=20,
                                       tool_calls=0, cost_usd_micros=0))
@@ -95,7 +95,7 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
     summary = json.loads(report.read_text())["summary"]
     assert summary["valid_proposals"] == 0
     assert summary["proposal_accuracy"] is None
-    assert summary["failure_codes"] == {"OLLAMA_HTTP_ERROR": 1}
+    assert summary["failure_codes"] == {"OLLAMA_HTTP_ERROR_CHAT_500": 1}
     assert summary["complete"] is False
 
     fail[0] = False

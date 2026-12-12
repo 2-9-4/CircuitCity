@@ -165,7 +165,8 @@ def main():
             atomic_json(path, row)
         rows.append(row)
         print_case(row)
-        if row["failure_code"] in GLOBAL_FAILURES:
+        if (row["failure_code"] in GLOBAL_FAILURES
+                or (row["failure_code"] or "").startswith("OLLAMA_HTTP_ERROR_")):
             stop_code = row["failure_code"]
             print(f"Stopping new inference requests: {stop_code}", flush=True)
     usages = [r["usage"] for r in rows if r["usage"] is not None]
