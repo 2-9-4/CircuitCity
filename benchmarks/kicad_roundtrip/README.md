@@ -41,7 +41,7 @@ Inspect report.json, each project's files and evidence/*.log.json, netlist.xml, 
 | Experiment | Direct | sch-api | kicad-tools | Gordian | pcbnew | IPC |
 |---|---|---|---|---|---|---|
 | Create hierarchy and repeated sheet | manual fixture | pending | pending | pending | N/A | pending/unsupported schematic CRUD |
-| Note insertion | runnable | runnable | pending | pending | N/A | pending/unsupported schematic CRUD |
+| Note insertion | pass on 10.0.9 | strict preservation fail on 0.5.6 | pending | pending | N/A | pending/unsupported schematic CRUD |
 | Existing note change / move symbol / add wire | pending | pending | pending | pending | N/A | pending |
 | Native netlist/ERC/DRC parity | CLI oracle | CLI oracle | CLI oracle | CLI oracle | CLI oracle | CLI oracle |
 | PCB targeted edit / update from schematic | manual baseline | pending | pending | pending | pending | pending |
@@ -54,3 +54,14 @@ Design Block manual protocol: save a selected two-resistor channel as a native D
 ## 4. Evidence to commit
 
 Commit the saved native fixture (after removing user-specific local settings, backups and lock files), exact tool version and candidate lock/freeze or commit SHA, report JSON, native diffs, relevant ERC/DRC logs, manual outcomes and the ADR. Avoid machine-specific absolute library paths. Keep all outcomes, including failures. No private design data.
+
+## 5. Follow-up on the first local results
+
+See [recorded results](results/2026-12-12-note-edit.md). Run against the **existing** combined run directory before modifying its baseline or candidate outputs:
+
+~~~sh
+python3 -m unittest -v
+python3 followup.py /tmp/cc-run-ksa /tmp/cc-run-value
+~~~
+
+No need to recreate the fixture or install any package. Inspect /tmp/cc-run-value/note-object-diffs.json for UUID-matched token diffs and anonymous objects; inspect report.json for affected refs R1/R3, expected_netlist_match and value_edit_pass. This changes just the Value token for one physical definition; both instances must change to 22k while R2/R4 remain 10k. The board is untouched intentionally. Copy the follow-up project before opening it in stock KiCad, run F8 to update the PCB, save, close, and preserve the before/after files and DRC report for the next experiment. A value-only pass does not establish PCB synchronization or manual GUI round-trip fidelity.
