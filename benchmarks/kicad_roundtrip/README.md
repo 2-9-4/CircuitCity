@@ -174,3 +174,17 @@ jq 'del(.fork_checks,.edit_checks,.final_checks)' /tmp/cc-block-fork/report.json
 ~~~
 
 This fixture-specific test keeps the selected sheet UUID and all symbol UUIDs; retargets one sheet file, allocates a new child file root UUID and prunes only active project symbol instance records. Expect fork parity zero and identical board bytes/netlist before editing; then R1 changes 33k -> 47k while R3 remains 33k. Direct PCB sync must restore parity zero without altering any geometry. Original evidence and native block library untouched. If the source uses unexpected instance records, the script rejects the fixture rather than inventing new annotation. Reopen the synced project in stock KiCad if successful to inspect the now-independent child sheets. Native groups deliberately remain unchanged; removing a group or library link is a separate operation.
+
+## 12. Seeded PCB clearance fault
+
+The shared leaf-sheet fork passed. Run this on its synchronized output:
+
+~~~sh
+python3 -m unittest -v
+python3 pcb_fault.py /tmp/cc-block-fork /tmp/cc-pcb-fault
+jq 'del(.baseline) | .candidates |= map_values(del(.checks))' /tmp/cc-pcb-fault/report.json
+~~~
+
+Two independent copies receive a short straight track parallel to an existing track, on a distinct existing net, with nominal 0.05 mm copper edge gap (not a deliberate short). Test both sides separately. At least one must produce a native clearance violation citing the exact new UUID; unrelated baseline violations, mere shorts and execution errors do not pass. Original project stays untouched. If neither passes, inspect both native DRC JSONs and the actual configured clearance; this is a fixture-specific fault probe, not a rule editor. Do not fabricate these seeded boards.
+
+Preferred future native block placement: create an ordinary hierarchical sheet, then insert the Design Block inside it with Place as sheet off and Place as group on. The root sheet stays ungrouped; the group/library association stays within the child. Verify F8 with symbol grouping and Apply Design Block Layout in this arrangement during production qualification; not yet tested. See the fork result record.
