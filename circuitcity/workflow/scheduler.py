@@ -33,13 +33,15 @@ class Scheduler:
     def __init__(self, db: Path, work: Path, *,
                  validators: Mapping[tuple[str, int], PayloadValidator] | None = None,
                  checkers: Mapping[tuple[str, str], Checker] | None = None,
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time,
+                 native_subscription_enabled: bool = False) -> None:
         self.db = db.resolve()
         self.work = work.resolve()
         self.work.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.validators = dict(validators or {})
         self.checkers = dict(checkers or {})
         self.clock = clock
+        self.native_subscription_enabled = native_subscription_enabled
         migrate(self.db, "project")
 
     @contextmanager
@@ -290,7 +292,7 @@ class Scheduler:
                     self._invalidate(c, {id}, "input revisions unavailable or stale")
                     continue
                 # Paid/native account execution stays disabled until real adapters enforce caps.
-                if spec.allow_paid or spec.allow_native_account:
+                if spec.allow_paid or (spec.allow_native_account and not self.native_subscription_enabled):
                     self._state(c, id, "blocked", "paid/account execution not enabled by scheduler")
                     continue
                 if row["attempt_count"] >= spec.retry.max_attempts:
@@ -397,8 +399,10 @@ class Scheduler:
     def _verify_broker(self, c: sqlite3.Connection, spec: TaskSpec, result: TaskResult, aid: str) -> None:
         session = c.execute("SELECT * FROM tool_sessions WHERE attempt_id=?", (aid,)).fetchone()
         if session is None:
-            if spec.grant.tools:
+            if spec.grant.tools and result.status == "proposed":
                 raise ValueError("Tool-enabled task requires a broker session")
+            if result.provenance.tool_calls or (result.provenance.usage.tool_calls or 0):
+                raise ValueError("Reported tool use without broker session")
             return
         calls = self._broker_calls(c, aid)
         if result.provenance.tool_calls != calls or result.provenance.usage.tool_calls != len(calls):
@@ -439,8 +443,14 @@ class Scheduler:
             try:
                 result.validate_for(spec)
                 self._verify_broker(c, spec, result, aid)
-                if result.provenance.profile.billing not in ("none", "local_compute"):
+                profile = result.provenance.profile
+                if profile.billing not in ("none", "local_compute") and not (
+                        self.native_subscription_enabled and spec.allow_native_account
+                        and not spec.allow_paid and profile.auth == "native_account"
+                        and profile.billing == "subscription"):
                     raise ValueError("Nonlocal billing is disabled")
+                if spec.allow_native_account != (profile.auth == "native_account"):
+                    raise ValueError("Native account task/profile mismatch")
                 if result.status == "proposed" and result.provenance.profile.tier != "T0":
                     usage = result.provenance.usage
                     if ((spec.budget.input_tokens is not None and usage.input_tokens is None)

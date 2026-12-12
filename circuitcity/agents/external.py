@@ -1,7 +1,8 @@
 """Noninteractive official CLI adapters. The broker, not stdout, owns proposals."""
 import asyncio
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from contextlib import ExitStack
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import json
 import os
@@ -15,7 +16,7 @@ from uuid import uuid4
 
 from circuitcity.contracts.profiles import ExecutionProfile
 from circuitcity.contracts.tasks import Provenance, TaskResult, Usage
-from circuitcity.providers.ollama import local_model, local_origin
+from circuitcity.providers.ollama import DIGEST, local_model, local_origin
 from circuitcity.tools.mcp import host_bridge
 from circuitcity.tools.registry import Broker, ToolError
 from circuitcity.workflow.scheduler import Claim
@@ -153,7 +154,7 @@ async def _kill(proc: asyncio.subprocess.Process) -> None:
 
 
 async def execute(launch: Launch, timeout: float,
-                  cancel: asyncio.Event | None, revoke: Any) -> bytes:
+                  cancel: asyncio.Event | None, revoke: Callable[[], None]) -> bytes:
     if timeout <= 0:
         raise AgentError("DEADLINE_EXCEEDED")
     if cancel is not None and cancel.is_set():
@@ -274,7 +275,8 @@ class ExternalRunner:
         if profile.backend == "ollama_local":
             local_origin(config.endpoint)
             if (not config.cloud_disabled or profile.model is None or not local_model(profile.model)
-                    or profile.model_revision is None or profile.backend_version is None):
+                    or profile.model_revision is None or not DIGEST.fullmatch(profile.model_revision)
+                    or profile.backend_version is None):
                 raise ValueError("Pinned installed local model and cloud-disabled daemon required")
         elif (profile.auth != "native_account" or profile.billing != "subscription"
               or not config.native_account_enabled):
@@ -298,11 +300,12 @@ class ExternalRunner:
             spec.check_profile(self.profile)
             if spec.preferred_profile_id not in (None, self.profile.profile_id) or spec.preferred_tier != self.profile.tier:
                 raise AgentError("PROFILE_NOT_ALLOWED")
-            if spec.allow_paid or (self.profile.auth == "native_account" and not spec.allow_native_account):
+            if spec.allow_paid or spec.allow_native_account != (self.profile.auth == "native_account"):
                 raise AgentError("PROFILE_NOT_ALLOWED")
             b = spec.budget
             if (b.context_tokens is None or b.input_tokens is None or b.output_tokens is None
                     or not b.input_tokens or not b.output_tokens or not b.tool_calls
+                    or b.output_tokens >= b.context_tokens
                     or "submit_result_v1" not in spec.grant.tools
                     or not self.profile.capabilities.supports("tool_calling")):
                 raise AgentError("EXPLICIT_BUDGET_AND_SUBMISSION_REQUIRED")
@@ -320,15 +323,28 @@ class ExternalRunner:
             prompt += _json({"task": str(spec.task_id), "inputs": spec.inputs.model_dump(mode="json"),
                              "read_paths": spec.grant.read_files, "scratch_paths": spec.grant.scratch_write_files,
                              "payload_schema": spec.payload_schema, "payload_schema_version": spec.payload_schema_version})
-            with tempfile.TemporaryDirectory(prefix="cc-agent-") as tmp:
-                control = Path(tmp)
-                with host_bridge(self.broker) as socket:
-                    launch = build_launch(self.profile, self.config, control, socket, token, prompt,
-                                          tools, b.context_tokens, b.output_tokens)
-                    wrapped = self.config.isolation.wrap(launch, control, socket, self.profile)
-                    raw = await execute(wrapped, min(claim.deadline-time.time(), b.wall_seconds-(time.monotonic()-tick)),
-                                        cancel, lambda: self.broker.revoke(claim.attempt_id))
-                    counts = parse_usage(self.profile.engine, raw)
+            from circuitcity.agents.isolation import BwrapIsolation, local_gateway
+            with ExitStack() as stack:
+                control = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="cc-agent-")))
+                socket = stack.enter_context(host_bridge(self.broker))
+                config = self.config
+                if self.profile.backend == "ollama_local":
+                    # Both local engines go through a pinned, allowlisted gateway, not raw Ollama.
+                    stack.enter_context(local_gateway(control / "ollama.sock", self.profile,
+                        config.endpoint, b.output_tokens, config.max_turns, claim.deadline))
+                    config = replace(config, endpoint="http://127.0.0.1:11434")
+                launch = build_launch(self.profile, config, control, socket, token, prompt,
+                                      tools, b.context_tokens, b.output_tokens)
+                if self.profile.backend == "ollama_local" and not isinstance(config.isolation, BwrapIsolation):
+                    # Trusted custom launcher must forward this socket to isolated loopback:11434.
+                    launch = replace(launch, env=dict(launch.env, CIRCUITCITY_OLLAMA_SOCKET=str(control / "ollama.sock")))
+                wrapped = config.isolation.wrap(launch, control, socket, self.profile)
+                raw = await execute(wrapped, min(claim.deadline-time.time(), b.wall_seconds-(time.monotonic()-tick)),
+                                    cancel, lambda: self.broker.revoke(claim.attempt_id))
+                counts = parse_usage(self.profile.engine, raw)
+                if self.profile.backend == "ollama_local":
+                    from circuitcity.agents.isolation import verify_local
+                    verify_local(self.profile, self.config.endpoint, claim.deadline)
             if counts[0] > b.input_tokens or counts[1] > b.output_tokens:
                 raise AgentError("BUDGET_EXCEEDED")
             submitted = self.broker.submission(claim.attempt_id)
