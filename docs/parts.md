@@ -168,13 +168,14 @@ archives still require explicit local acquisition/import outside this service.
 ## Structured extraction with #5
 
 Register `register_extraction(operations)` before constructing the scheduler
-with `validators=operations.validators()`. Use `prepare_extraction` with the
+with `validators=operations.validators()` and
+`checkers={(CHECK.check_id, CHECK.implementation_version): check_extraction}`. Use `prepare_extraction` with the
 shared EvidenceCache, project scheduler, exact part/source/page, required fact
 name, a verbatim bounded excerpt, explicitly configured ExecutionProfile and
 Budget. It publishes a hashed input artifact and returns a deterministic
 TaskSpec keyed by exact excerpt/source, profile, budget and operation version.
 Enqueue it, claim it and run the configured DirectRunner or offline MockRunner.
-Complete via the scheduler before calling `store_proposal(cache, scheduler,
+Complete via the scheduler (mandatory independent verbatim quote check) before calling `store_proposal(cache, scheduler,
 task, result)`. The latter checks schema and that the quote actually occurs
 in the granted excerpt, stores an idempotent unreviewed fact, and never grants
 eligibility. Re-enqueueing an already successful identical task does not run

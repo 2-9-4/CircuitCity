@@ -7,7 +7,7 @@ from circuitcity.agents.runner import MockRunner, Operations
 from circuitcity.contracts.profiles import ExecutionProfile
 from circuitcity.contracts.tasks import Budget
 from circuitcity.parts.evidence import EvidenceCache, PartIdentity, Source
-from circuitcity.parts.extraction import OP, prepare_extraction, register_extraction, store_proposal
+from circuitcity.parts.extraction import CHECK, OP, check_extraction, prepare_extraction, register_extraction, store_proposal
 from circuitcity.workflow.scheduler import Scheduler
 
 
@@ -24,7 +24,8 @@ def test_extraction_scheduler_resume(tmp_path, quote, valid):
     ops = Operations()
     register_extraction(ops)
     scheduler = Scheduler(tmp_path / "state.db", tmp_path / "attempts",
-                          validators=ops.validators())
+                          validators=ops.validators(),
+                          checkers={(CHECK.check_id, CHECK.implementation_version): check_extraction})
     profile = ExecutionProfile(profile_id=uuid4(), engine="deterministic", engine_version="1",
                                backend="none", auth="none", billing="none", network="offline",
                                tier="T0")
@@ -38,12 +39,14 @@ def test_extraction_scheduler_resume(tmp_path, quote, valid):
     runner = MockRunner(profile, ops, {OP.operation: json.dumps(dict(
         found=True, value="12 V", quote=quote, locator="Table 4", conditions="25 C")).encode()})
     result = asyncio.run(runner.run(scheduler.claim()))
-    assert scheduler.complete(result) == "succeeded"
+    status = scheduler.complete(result)
     if not valid:
-        with pytest.raises(ValueError, match="Quote"):
+        assert status != "succeeded"
+        with pytest.raises(ValueError):
             store_proposal(cache, scheduler, task, result)
         assert not cache.facts(part)
     else:
+        assert status == "succeeded"
         fact = store_proposal(cache, scheduler, task, result)
         assert fact == store_proposal(cache, scheduler, task, result)
         assert len(cache.facts(part)) == 1

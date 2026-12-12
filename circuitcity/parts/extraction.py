@@ -1,18 +1,20 @@
 """Bounded #5 structured extraction operation. Outputs are proposals, never approvals."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import closing
 import hashlib
 import json
-from uuid import UUID, uuid5, NAMESPACE_URL
+from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from circuitcity.agents.runner import Operation, Operations
+from circuitcity.contracts.approval import CheckResult
 from circuitcity.contracts.artifacts import Artifact, ArtifactRef, ArtifactSet
 from circuitcity.contracts.base import sha256
 from circuitcity.contracts.profiles import ExecutionProfile
-from circuitcity.contracts.tasks import Budget, TaskSpec, ToolGrant, TaskResult
+from circuitcity.contracts.tasks import Budget, CheckSpec, Finding, TaskSpec, ToolGrant, TaskResult
 from circuitcity.parts.evidence import EvidenceCache, PartIdentity
 from circuitcity.workflow.scheduler import Scheduler
 
@@ -45,6 +47,27 @@ OP = Operation("datasheet_fact", "1", "datasheet_fact", 1,
 
 def register_extraction(operations: Operations) -> None:
     operations.register(OP)
+
+
+CHECK = CheckSpec(check_id="datasheet_verbatim", implementation_version="1")
+
+
+def check_extraction(spec: TaskSpec, result: TaskResult, data: Mapping[UUID, bytes],
+                     candidate: ArtifactSet) -> CheckResult:
+    if result.proposal is None:
+        raise ValueError("Missing proposal")
+    context = json.loads(data[spec.inputs.artifacts[0].artifact_id])
+    proposal = FactProposal.model_validate_json(OP.validate(
+        data[result.proposal.payload.artifact_id]), strict=True)
+    findings = ()
+    if proposal.found and proposal.quote not in context["excerpt"]:
+        findings = (Finding(finding_id=uuid4(), code="EVIDENCE_MISMATCH",
+            severity="error", message="Quote absent from granted excerpt",
+            blocking=True, check_id=CHECK.check_id),)
+    return CheckResult(check_id=CHECK.check_id, implementation_version=CHECK.implementation_version,
+                       inputs=candidate, status="violations" if findings else "passed",
+                       findings=findings)
+
 
 
 def prepare_extraction(cache: EvidenceCache, scheduler: Scheduler, *, project_id: UUID,
@@ -82,7 +105,7 @@ def prepare_extraction(cache: EvidenceCache, scheduler: Scheduler, *, project_id
                     preferred_profile_id=profile.profile_id, risk="medium",
                     preferred_tier=profile.tier,
                     required_capabilities=("structured_output",) if profile.tier != "T0" else (),
-                    budget=budget, checks=(), payload_schema=OP.schema_name,
+                    budget=budget, checks=(CHECK,), payload_schema=OP.schema_name,
                     payload_schema_version=OP.schema_version)
 
 
@@ -94,6 +117,8 @@ def store_proposal(cache: EvidenceCache, scheduler: Scheduler, task: TaskSpec,
     eligibility. Replaying the same result is idempotent.
     """
     result.validate_for(task)
+    if scheduler.accepted(task.task_id) != result:
+        raise ValueError("Result is not the scheduler's accepted revision")
     if (task.operation, task.operation_version) != (OP.operation, OP.version):
         raise ValueError("Wrong extraction operation")
     if result.proposal is None:
