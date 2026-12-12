@@ -102,6 +102,13 @@ class DownloadCache:
                 data = complete.read_bytes()
                 if len(data) > MAX_BYTES or not data:
                     raise DownloadBlocked("BAD_CACHED_RESPONSE")
+                try:
+                    info = json.loads(metadata.read_text())
+                    if (info["sha256"] != hashlib.sha256(data).hexdigest()
+                            or info["size"] != len(data)):
+                        raise ValueError("cache digest mismatch")
+                except (OSError, ValueError, KeyError, TypeError):
+                    raise DownloadBlocked("BAD_CACHED_RESPONSE") from None
                 return data
             if not allow_network:
                 raise DownloadBlocked("OFFLINE_CACHE_MISS")
@@ -117,6 +124,11 @@ class DownloadCache:
                                    (now - DAY,)).fetchone()[0]
                 if count >= DAILY_LIMIT:
                     raise DownloadBlocked("DAILY_REQUEST_LIMIT")
+                previous = db.execute("SELECT outcome FROM requests WHERE url=? ORDER BY id DESC LIMIT 1",
+                                      (url,)).fetchone()
+                if previous and re.fullmatch(r"HTTP_(?:3\d\d|4\d\d)_STOP", previous[0]):
+                    if previous[0] not in ("HTTP_403_STOP", "HTTP_429_STOP"):
+                        raise DownloadBlocked("CACHED_HTTP_FAILURE")
                 # Reserve before contacting upstream, even if process crashes.
                 with db:
                     cur = db.execute("INSERT INTO requests(url,started,outcome) VALUES (?,?,'started')",
@@ -196,5 +208,11 @@ class DownloadCache:
                 if not size or (total is not None and size != total):
                     self._block(db, self.clock(), 3600)
                     raise DownloadBlocked("INCOMPLETE_RESPONSE")
+                data = partial.read_bytes()
+                # Publish integrity metadata before the completed-file rename.
+                tmp = metadata.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"url": url, "etag": new_etag, "size": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest()}), encoding="utf-8")
+                tmp.replace(metadata)
                 partial.replace(complete)
-                return complete.read_bytes()
+                return data

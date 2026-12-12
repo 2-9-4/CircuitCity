@@ -182,3 +182,24 @@ eligibility. Re-enqueueing an already successful identical task does not run
 it again. A missing fact is represented explicitly; human review is still
 required, and production model qualification remains #7. The current cache
 does not yet share model inference results across different projects.
+
+
+Completed raw bytes are checked against their stored SHA-256 and size on reuse;
+corruption blocks rather than silently re-downloading. Non-rate-limit 3xx/4xx
+responses are negatively cached per exact URL across restarts and parts. A
+403/429 is instead governed by the persistent global cooldown. If an operator
+needs to invalidate a cached response, preserve the existing ledger; there is
+no automatic refresh.
+
+For a real local-only inference test after manually uploading an already
+available PDF and verifying applicability, run:
+
+```sh
+python benchmarks/run_datasheet_extraction.py --help
+```
+
+Pass the exact reviewed source ID, page, MPN, a file containing a verbatim
+excerpt, and your installed local Ollama model/digest/version. Use the same
+--work path and unchanged arguments on subsequent runs: accepted task
+outputs are reused without calling Ollama again. Failed or blocked tasks do not
+automatically retry. The script does not contact JLC/LCSC or any manufacturer.
