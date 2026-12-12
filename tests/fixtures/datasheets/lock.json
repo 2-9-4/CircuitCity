@@ -1,4 +1,29 @@
 {
-  "schema_version": 1,
-  "documents": {}
+  "documents": {
+    "pico2": {
+      "pages": 24,
+      "revision": null,
+      "sha256": "cbcfaf881018c686495a2e53c7bd281e7e0a8217d79447d73eda7c8f74b7f675",
+      "size": 3016817
+    },
+    "rp2040": {
+      "pages": 615,
+      "revision": null,
+      "sha256": "a4c31537d6052d2b83a12c0d550b1e0a172ca12a342d3dee40d8d03416028b4d",
+      "size": 6780766
+    },
+    "rp2040-hardware": {
+      "pages": 35,
+      "revision": null,
+      "sha256": "51c4f430153fcdbf3209d9b3b41662c8527ff0150bc25777e3fcd6f5221a1c19",
+      "size": 8853773
+    },
+    "rp2350": {
+      "pages": 1371,
+      "revision": null,
+      "sha256": "b048edd5bed92643912697e04c70f3e482c9b7db88375863d21faf1cae09c537",
+      "size": 11097563
+    }
+  },
+  "schema_version": 1
 }
