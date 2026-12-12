@@ -102,3 +102,30 @@ python3 create_hierarchy.py /tmp/cc-run-board/direct/project /tmp/cc-run-create 
 ~~~
 
 Expected: R5/R6 and R7/R8 are new distinct instances, six additional nets, existing R1–R4 and all six original nets unchanged. New child plus root are the only changed native files. Board intentionally stale; parity expected to report missing footprints, not used as pass criterion for this step. A seeded missing wire must alter exported connectivity; export failure is not accepted as detecting a valid fault. Report contains generation_pass, new/old connectivity, object preservation and evidence. Inspect root and new child in stock KiCad, verify visible geometry/labels and save a separate copy. If successful, the next topology synchronization trial is F8 on a copy, add/position the four new footprints, and check that the original board objects remain untouched. Do not run F8 on the generated evidence copy until it is archived.
+
+## 8. Topology update and genuine human-edit resumption
+
+The generation experiment passed; [layout feedback and results](results/2026-12-12-hierarchy.md) are recorded separately. No need to regenerate.
+
+~~~sh
+python3 -m unittest -v
+python3 topology.py prepare /tmp/cc-run-create /tmp/cc-topology-input
+~~~
+
+Open /tmp/cc-topology-input/project/fixture.kicad_pro in stock KiCad. Run F8 to update PCB from schematic. Add the four new footprints; place them in free space (routing is not needed). Do not move the original footprints, traces or zones or change the schematic. Save the board, close both editors.
+
+~~~sh
+python3 topology.py verify /tmp/cc-topology-input /tmp/cc-topology-verified
+jq 'del(.checks)' /tmp/cc-topology-verified/report.json
+~~~
+
+Expect R1–R8 with exact hierarchical paths and values, zero parity, original board objects unchanged. Strict comparison may flag benign net-number/serialization changes; inspect board-object-diffs.json before declaring fidelity failure. No requirement for the new footprints to be routed or DRC-clean. A pass prepares the second GUI copy automatically.
+
+Open /tmp/cc-topology-verified/human-input/project/fixture.kicad_pro. Make actual graphical edits in both editors: move or edit a root note and change or add a board silkscreen text (or move a new unconnected footprint). Do not alter circuit connectivity, annotation, footprint values or paths. Save both, close both. Then:
+
+~~~sh
+python3 topology.py resume /tmp/cc-topology-verified /tmp/cc-resumed
+jq 'del(.checks, .human_object_diffs)' /tmp/cc-resumed/report.json
+~~~
+
+This verifies actual object changes rather than whitespace only, adopts the saved human project as a new baseline, adds one new schematic note, and verifies all human edits survive including byte-identical board and child files. Keep human_object_diffs as evidence. GUI F8 and graphical resume are deliberately separate so unexpected native changes can be diagnosed; this is not yet a general automated topology update or conflict/reconciliation implementation.
