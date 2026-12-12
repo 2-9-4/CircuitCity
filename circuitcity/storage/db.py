@@ -9,7 +9,58 @@ APPLICATION_IDS: dict[Store, int] = {"project": 0x43435052, "knowledge": 0x43434
 MIGRATIONS: dict[Store, tuple[tuple[str, ...], ...]] = {
     "project": ((
         "CREATE TABLE project_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-    ),),
+    ), (
+        """CREATE TABLE workflow_tasks (
+            id TEXT PRIMARY KEY, project_id TEXT NOT NULL, spec BLOB NOT NULL,
+            generation INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL,
+            parent_id TEXT REFERENCES workflow_tasks(id), depth INTEGER NOT NULL,
+            approval_required INTEGER NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0,
+            repair_count INTEGER NOT NULL DEFAULT 0, active_attempt TEXT,
+            accepted_result BLOB, accepted_artifacts BLOB,
+            UNIQUE(id, generation)
+        )""",
+        """CREATE TABLE workflow_dependencies (
+            task_id TEXT NOT NULL REFERENCES workflow_tasks(id),
+            prerequisite_id TEXT NOT NULL REFERENCES workflow_tasks(id),
+            PRIMARY KEY(task_id, prerequisite_id)
+        )""",
+        """CREATE TABLE workflow_attempts (
+            id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES workflow_tasks(id),
+            generation INTEGER NOT NULL, ordinal INTEGER NOT NULL, spec BLOB NOT NULL,
+            started REAL NOT NULL, deadline REAL NOT NULL, status TEXT NOT NULL,
+            result BLOB, checks BLOB, candidate BLOB, approval BLOB,
+            UNIQUE(task_id, generation, ordinal)
+        )""",
+        """CREATE TABLE workflow_artifacts (
+            id TEXT NOT NULL, digest TEXT NOT NULL, record BLOB NOT NULL, data BLOB NOT NULL,
+            PRIMARY KEY(id, digest)
+        )""",
+        """CREATE TABLE workflow_current (
+            id TEXT PRIMARY KEY, digest TEXT NOT NULL,
+            FOREIGN KEY(id, digest) REFERENCES workflow_artifacts(id, digest)
+        )""",
+        """CREATE TABLE workflow_events (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL,
+            generation INTEGER NOT NULL, time REAL NOT NULL,
+            status TEXT NOT NULL, detail TEXT NOT NULL
+        )""",
+        """CREATE TABLE workflow_iterations (
+            id TEXT PRIMARY KEY, max_rounds INTEGER NOT NULL, rounds INTEGER NOT NULL DEFAULT 0,
+            fingerprint TEXT, status TEXT NOT NULL
+        )""",
+        """CREATE TABLE workflow_rounds (
+            group_id TEXT NOT NULL REFERENCES workflow_iterations(id), ordinal INTEGER NOT NULL,
+            tasks BLOB NOT NULL, fingerprint TEXT,
+            PRIMARY KEY(group_id, ordinal)
+        )""",
+        """CREATE TABLE workflow_round_tasks (
+            task_id TEXT PRIMARY KEY REFERENCES workflow_tasks(id),
+            group_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+            FOREIGN KEY(group_id,ordinal) REFERENCES workflow_rounds(group_id,ordinal)
+        )""",
+        "CREATE INDEX workflow_dependents ON workflow_dependencies(prerequisite_id)",
+        "CREATE INDEX workflow_task_status ON workflow_tasks(status)",
+    )),
     "knowledge": ((
         "CREATE TABLE knowledge_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     ),),
