@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import re
 import shutil
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -14,7 +14,7 @@ from circuitcity.storage.snapshots import snapshot
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}")
 MANIFEST = "circuitcity.json"
-KICAD_VERSION = "10.0.9"
+KICAD_VERSION: Final = "10.0.9"
 
 # Same file-format versions and layer numbering as the committed KiCad 10.0.9 fixture.
 BOARD = """(kicad_pcb

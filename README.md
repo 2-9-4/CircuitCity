@@ -2,11 +2,26 @@
 
 Local-first AI-assisted schematic capture and PCB layout harness. Native KiCad projects are editable by humans throughout; deterministic tools own orchestration, numerical checks, CAD operations and optimization. Models provide bounded engineering judgment.
 
-**Status:** architecture and implementation backlog only; no working implementation yet.
+**Status:** foundation bootstrap in progress; native CAD experiments and offline workspace tooling available. The full design workflow is not implemented.
 
 Read [DESIGN.md](DESIGN.md) for architecture, workflow, part evidence policy, provider support, model routing, native KiCad round-trip guarantees and verification.
 
 For the exact work order, dependency graph, parallel workstreams and milestone acceptance gates, read [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+
+## Quick start
+
+Linux, Python 3.10+, Git 2.28+:
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+pip install '.[dev]'
+circuitcity init ~/projects/my-board
+circuitcity info ~/projects/my-board
+python benchmarks/run_fixtures.py
+```
+
+See [foundation documentation](docs/bootstrap.md) for workspace layout, snapshots, migrations, local API, CI and optional pinned native KiCad checks.
 
 ## Implementation backlog
 
