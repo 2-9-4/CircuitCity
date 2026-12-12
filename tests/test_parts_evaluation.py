@@ -109,3 +109,22 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", args)
     assert module.main() == 0
     assert len(calls) == 3
+
+
+def test_line_addressing_does_not_make_wrong_claims_correct():
+    from circuitcity.parts.extraction import LineProposal, resolve_lines
+
+    decision = LineProposal(found=True, value="5 V", conditions="25 C",
+                            first_line=2, last_line=2)
+    fact = resolve_lines(decision, TEXT, 1)
+    assert score(CASE, TEXT, fact, accepted=True, source_locator=fact.locator).correct
+    unrelated = resolve_lines(decision.model_copy(update={"first_line": 4, "last_line": 4}),
+                              TEXT, 1)
+    judged = score(CASE, TEXT, unrelated, accepted=True, source_locator=unrelated.locator)
+    assert judged.false_acceptance and "unsupported_quote" in judged.reasons
+    incorrect = resolve_lines(decision.model_copy(update={"value": "8 V"}), TEXT, 1)
+    judged = score(CASE, TEXT, incorrect, accepted=True, source_locator=incorrect.locator)
+    assert judged.false_acceptance and "wrong_value_or_unit" in judged.reasons
+    negative = replace(CASE, values=(), evidence=(), conditions=(), locators=())
+    assert score(negative, TEXT, fact, accepted=True,
+                 source_locator=fact.locator).false_acceptance
