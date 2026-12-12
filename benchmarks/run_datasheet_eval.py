@@ -65,13 +65,15 @@ def main():
     config = {"profile": profile.model_dump(mode="json"), "budget": budget.model_dump(mode="json"),
               "operation": OP.version, "prompt": OP.instructions, "schema": OP.model.model_json_schema(),
               "checker": CHECK.model_dump(mode="json"), "scoring_version": 1,
-              "cases": [asdict(case) for case, _, _ in cases]}
+              "cases": [{**asdict(case), "excerpt_sha256": sha256(excerpt.encode())}
+                        for case, _, excerpt in cases]}
     run_id = hashlib.sha256(stable(config)).hexdigest()
     work = args.work.resolve() / run_id
     work.mkdir(parents=True, exist_ok=True)
     atomic_json(work / "config.json", config)
     scheduler = Scheduler(work / "state.sqlite3", work / "attempts", validators=ops.validators(),
                           checkers={(CHECK.check_id, CHECK.implementation_version): check_extraction})
+    scheduler.recover()
     project = uuid5(NAMESPACE_URL, str(work))
     rows = []
     for case, manufacturer, excerpt in cases:
@@ -120,7 +122,8 @@ def main():
                "usage": result.provenance.usage.model_dump(mode="json") if result is not None else None,
                "failure_code": result.failure_code if result is not None else None,
                **asdict(judged)}
-        atomic_json(path, row)
+        if status != "running":
+            atomic_json(path, row)
         rows.append(row)
         print(f"{case.id}: {'PASS' if judged.correct else 'FAIL'} {judged.reasons}", flush=True)
     usages = [r["usage"] for r in rows if r["usage"] is not None]

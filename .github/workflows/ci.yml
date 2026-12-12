@@ -35,8 +35,5 @@ jobs:
         run: |
           sudo unshare --net -- runuser -u "$(id -un)" -- "$PWD/.venv/bin/python" -m pytest
           sudo unshare --net -- runuser -u "$(id -un)" -- "$PWD/.venv/bin/python" benchmarks/run_fixtures.py
-      - name: Print pinned source review excerpts
-        if: matrix.python == '3.12'
-        run: sudo unshare --net -- runuser -u "$(id -un)" -- "$PWD/.venv/bin/python" benchmarks/probe_datasheets.py
       - name: Installed CLI smoke test
         run: .venv/bin/circuitcity --version

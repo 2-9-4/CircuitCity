@@ -37,3 +37,16 @@ def test_abstention_and_conditions():
     assert not score(CASE, TEXT, abstain, accepted=True).correct
     wrong = PROPOSAL.model_copy(update={"conditions": "85 C"})
     assert score(CASE, TEXT, wrong, accepted=True).false_acceptance
+
+
+def test_pinned_ground_truth():
+    from pathlib import Path
+    from circuitcity.parts.evaluation import load_cases
+    root = Path(__file__).parent / "fixtures/datasheets"
+    cases = load_cases(root)
+    assert len(cases) >= 15
+    assert sum(not case.expected_found for case, _, _ in cases) >= 4
+    assert {case.document for case, _, _ in cases} == {
+        "rp2040", "rp2350", "pico2", "rp2040-hardware"}
+    for case, _, excerpt in cases:
+        assert excerpt and case.sha256 and case.review

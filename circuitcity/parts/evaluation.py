@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +45,7 @@ class Case:
     def from_dict(cls, data: dict[str, Any]) -> "Case":
         case = cls(**{**data, **{k: tuple(data[k]) for k in
                                 ("values", "evidence", "conditions", "locators")}})
-        if (not case.id or not case.anchor or not case.question or not case.review
+        if (not re.fullmatch(r'[a-z0-9-]+', case.id) or not case.anchor or not case.question or not case.review
                 or not case.mpn or case.page < 1 or min(case.before, case.after) < 0
                 or max(case.before, case.after) > 20):
             raise ValueError("Invalid case")
@@ -128,9 +129,9 @@ def score(case: Case, excerpt: str, proposal: FactProposal | None, *, accepted: 
         if proposal.quote not in excerpt or any(
                 folded(v) not in folded(proposal.quote) for v in case.evidence):
             reasons.append("unsupported_quote")
-        if folded(proposal.conditions) not in {folded(v) for v in case.conditions}:
+        if folded(proposal.conditions).casefold() not in {folded(v).casefold() for v in case.conditions}:
             reasons.append("wrong_conditions")
-        if folded(proposal.locator) not in {folded(v) for v in case.locators}:
+        if folded(proposal.locator).casefold() not in {folded(v).casefold() for v in case.locators}:
             reasons.append("wrong_locator")
     wrong_assertion = proposal.found and any(r != "scheduler_rejected" for r in reasons)
     return Score(not reasons, wrong_assertion, wrong_assertion and accepted, tuple(reasons))

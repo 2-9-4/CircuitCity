@@ -203,3 +203,38 @@ excerpt, and your installed local Ollama model/digest/version. Use the same
 --work path and unchanged arguments on subsequent runs: accepted task
 outputs are reused without calling Ollama again. Failed or blocked tasks do not
 automatically retry. The script does not contact JLC/LCSC or any manufacturer.
+
+
+## Pinned extraction quality benchmark
+
+`tests/fixtures/datasheets/expected/cases.json` binds independently curated
+answers to exact committed PDF hashes and physical pages. It includes
+conditional clock frequencies, memory and package distinctions, VSYS operating
+range vs absolute maximum, USB design guidance, and explicit abstention cases.
+References were curated from the exact pinned page text printed by offline
+CI; figure/caption and text cases are not visual pinout/table verification.
+No evaluated model generated the reference answers.
+
+```sh
+pytest tests/test_parts_evaluation.py -v
+python benchmarks/run_datasheet_eval.py --work ~/.local/share/circuitcity/evals \
+  --model YOUR_INSTALLED_TAG --digest FULL_DIGEST --version DAEMON_VERSION \
+  --confirm-cloud-disabled
+```
+
+The harness only reads committed PDFs and contacts the configured loopback
+Ollama daemon. It never contacts JLC/LCSC/manufacturers or updates the shared
+production evidence cache. Inputs exclude the expected answers. It uses
+the same operation and independent verbatim checker as the production runner,
+then scores value, unit, supporting quote, conditions, locator and abstention
+against a deliberately conservative curated allowlist. Semantically equivalent
+wording outside the allowlist may fail; inspect failures before expanding it.
+It reports semantic false assertions and false acceptances by the scheduler's
+structural gate separately, plus accuracy, usage and latency. These are
+benchmark results, not production eligibility or #7 qualification.
+
+The run key includes profile, budget, prompt, schema, checker, scoring version,
+case records and exact extracted excerpt hashes. Keep --work and arguments
+unchanged to resume; accepted outputs and completed case records are reused.
+A changed config creates a distinct run. No automatic failed-task retry or
+provider fallback. Use one evaluation process per work directory.
