@@ -15,7 +15,7 @@ from circuitcity.contracts.artifacts import Artifact, ArtifactRef
 from circuitcity.contracts.base import sha256
 from circuitcity.contracts.profiles import ExecutionProfile
 from circuitcity.contracts.tasks import Proposal, Provenance, TaskResult, Usage
-from circuitcity.providers.base import BackendError, ChatRequest, ModelBackend
+from circuitcity.providers.base import BackendError, ChatRequest, ChatResponse, ModelBackend
 from circuitcity.workflow.scheduler import Claim
 
 MAX_INPUT_BYTES = 1024 * 1024
@@ -207,7 +207,7 @@ class DirectRunner:
             return _envelope(claim, self.profile, start, int((time.monotonic()-tick)*1000),
                              usage, status, code, artifact)
 
-        job: asyncio.Task[object] | None = None
+        job: asyncio.Task[ChatResponse] | None = None
         stop: asyncio.Task[bool] | None = None
         try:
             _preflight(claim, self.profile)
@@ -234,9 +234,7 @@ class DirectRunner:
             if remaining <= 0:
                 return result("failed", "DEADLINE_EXCEEDED")
             request = ChatRequest(system, prompt, schema, b.context_tokens, b.output_tokens, b.input_tokens)
-            async def invoke() -> object:
-                return await self.backend.chat(request)
-            job = asyncio.create_task(invoke())
+            job = asyncio.create_task(self.backend.chat(request))
             stop = asyncio.create_task(cancel.wait()) if cancel is not None else None
             done, _ = await asyncio.wait({job, stop} if stop else {job}, timeout=remaining,
                                          return_when=asyncio.FIRST_COMPLETED)
@@ -244,7 +242,6 @@ class DirectRunner:
                 return result("cancelled", "CANCELLED")
             if job not in done:
                 return result("failed", "DEADLINE_EXCEEDED")
-            from circuitcity.providers.base import ChatResponse
             response = job.result()
             if not isinstance(response, ChatResponse):
                 raise BackendError("INVALID_PROVIDER_RESPONSE")
@@ -262,7 +259,11 @@ class DirectRunner:
             artifact = _write(claim, op, response.content.encode())
             return result("proposed", artifact=artifact)
         except BackendError as exc:
-            return result("blocked", str(exc))
+            code = str(exc)
+            if code in ("OLLAMA_UNAVAILABLE", "OLLAMA_HTTP_ERROR", "INCOMPLETE_GENERATION",
+                        "INVALID_PROVIDER_JSON", "INVALID_PROVIDER_RESPONSE", "INVALID_ASSISTANT_MESSAGE"):
+                return result("failed", code)
+            return result("blocked", code)
         except (ValidationError, ValueError, UnicodeError, OSError):
             return result("failed", "INVALID_PAYLOAD_OR_IO")
         finally:

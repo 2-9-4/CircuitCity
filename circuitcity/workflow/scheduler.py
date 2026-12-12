@@ -414,7 +414,7 @@ class Scheduler:
                 result.validate_for(spec)
                 if result.provenance.profile.billing not in ("none", "local_compute"):
                     raise ValueError("Nonlocal billing is disabled")
-                if result.provenance.profile.tier != "T0":
+                if result.status == "proposed" and result.provenance.profile.tier != "T0":
                     usage = result.provenance.usage
                     if ((spec.budget.input_tokens is not None and usage.input_tokens is None)
                             or (spec.budget.output_tokens is not None and usage.output_tokens is None)
