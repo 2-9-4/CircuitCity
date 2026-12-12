@@ -150,3 +150,15 @@ jq 'del(.source_checks,.target_checks)' /tmp/cc-block-report/report.json
 ~~~
 
 The script checks two distinct hierarchical instances and six independent nets, matching resistor values, footprint identity/path, parity, and footprint geometry plus straight MID copper segments (relative positions, widths, layers) modulo translation against original R1/R2. It records the asset tree hashes and checks inputs unchanged. It does not assume DRC clean, verify arbitrary routed blocks, or automate GUI insertion. Target must contain exactly four resistors. If the source MID route contains arcs or vias, use a simple straight-segment route in the disposable source before exporting the block. Report if the library stores shared sheet definitions rather than independent files; do not change both instances to force a pass. After the first report, edit the value of one inserted block in a separate copy and record whether the other changes; independent-instance edit test is a separate step.
+
+## 10. Design Block definition versus instance edits
+
+The native reuse test passed. Determine actual sharing semantics and verify a value-only edit without another GUI operation:
+
+~~~sh
+python3 -m unittest -v
+python3 block_edit.py /tmp/cc-block-report /tmp/cc-block-edit
+jq 'del(.schematic_checks,.final_checks)' /tmp/cc-block-edit/report.json
+~~~
+
+The script inspects the two root sheet file references, predicts which instances share the selected R1 definition, changes its 22k value to 33k on a copy, checks the precise netlist delta and expected stale parity count, then synchronizes only affected PCB values. If both instances share one physical sheet, both corresponding resistor values must change; if independent files, only R1 changes. Both outcomes are valid measurements, not a forced independent-copy pass. The library and the previous evidence are untouched. A later production copy-on-write operation must preserve all unrelated paths and layout and is not implemented here.
