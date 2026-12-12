@@ -1,0 +1,33 @@
+name: Foundation CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install package and test tools
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install '.[dev]'
+      - name: Lint and type check
+        run: |
+          .venv/bin/ruff check circuitcity tests benchmarks/run_fixtures.py
+          .venv/bin/mypy
+      - name: Offline tests (network namespace)
+        run: |
+          sudo unshare --net -- runuser -u "$(id -un)" -- "$PWD/.venv/bin/python" -m pytest
+          sudo unshare --net -- runuser -u "$(id -un)" -- "$PWD/.venv/bin/python" benchmarks/run_fixtures.py
+      - name: Installed CLI smoke test
+        run: .venv/bin/circuitcity --version
