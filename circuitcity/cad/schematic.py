@@ -207,4 +207,4 @@ def electrical_structure(source: str) -> tuple[tuple[object, ...], ...]:
     """
     root = schematic(source)
     return tuple(sorted((n.key() for n in root.children()
-                         if n.tag not in ("text", "text_box")), key=repr))
+                         if n.tag not in ("text", "text_box", "rectangle", "polyline", "arc", "circle", "image")), key=repr))

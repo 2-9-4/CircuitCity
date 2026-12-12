@@ -85,7 +85,7 @@ def _scan(project: Path) -> Snapshot:
     return Snapshot(tuple(sorted(files)))
 
 
-def _hierarchy(snapshot: Snapshot, root: str) -> None:
+def _hierarchy(snapshot: Snapshot, root: str) -> set[str]:
     """Reject unresolved/external paths and cycles before invoking KiCad."""
     done: set[str] = set()
 
@@ -108,6 +108,7 @@ def _hierarchy(snapshot: Snapshot, root: str) -> None:
         done.add(file)
 
     visit(root, frozenset())
+    return done
 
 
 def _check(snapshot: Snapshot, root: str, oracle: Oracle) -> NativeCheck:
@@ -186,6 +187,8 @@ class Editor:
             check = _check(current, self.root, self.oracle)
             if check.netlist != baseline.check.netlist:
                 raise Conflict("External native netlist changed; inspect and recapture")
+            if patch.file not in _hierarchy(current, self.root):
+                raise Conflict("Patch target is not in the active hierarchy")
             output = apply(current.get(patch.file).decode("utf-8"), patch).encode("utf-8")
             after = current.replace(patch.file, output)
             after_check = _check(after, self.root, self.oracle)
