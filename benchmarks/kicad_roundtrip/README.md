@@ -129,3 +129,24 @@ jq 'del(.checks, .human_object_diffs)' /tmp/cc-resumed/report.json
 ~~~
 
 This verifies actual object changes rather than whitespace only, adopts the saved human project as a new baseline, adds one new schematic note, and verifies all human edits survive including byte-identical board and child files. Keep human_object_diffs as evidence. GUI F8 and graphical resume are deliberately separate so unexpected native changes can be diagnosed; this is not yet a general automated topology update or conflict/reconciliation implementation.
+
+## 9. Native Design Block schematic and copper reuse
+
+See [KiCad 10 schematic documentation](https://docs.kicad.org/10.0/en/eeschema/eeschema.html) and [PCB documentation](https://docs.kicad.org/10.0/en/pcbnew/pcbnew.html), Design Blocks sections. Use a disposable copy of the synchronized original four-resistor project from section 6. For this fixture select the R1/R2 channel (22k/10k) and its existing MID route, straight track segments only. Do not select board outline or the second channel.
+
+~~~sh
+cp -a /tmp/cc-run-board/direct/project /tmp/cc-block-source
+~~~
+
+1. Open that copy in KiCad, enter the R1/R2 subsheet. Show Design Blocks panel (View > Panels > Design Blocks). Right click library tree, New Library, save /tmp/cc-block-library.kicad_blocks, choose global library table for this disposable library (remove entry after test). Right click library, Save Current Sheet as Design Block, name it SeriesPair.
+2. In PCB editor select only R1/R2 and every segment of their MID connection. In Design Blocks panel right click SeriesPair, Update Design Block from Selection. Verify block now has both fragments. Save and close source.
+3. Create a fresh KiCad project named blocktest, e.g. /tmp/cc-block-target/blocktest. Place SeriesPair twice, with Place as sheet AND Place as group checked, Keep annotations unchecked. Use separately created sheets, do not intentionally share their physical files. Import IN/OUT sheet pins if needed and attach distinct local labels (A_IN/A_OUT/B_IN/B_OUT). Keep nets independent. Annotate if needed.
+4. F8 with Group footprints based on symbol groups enabled. In PCB editor select each linked footprint group, right click Apply Design Block Layout. Place both at separate translations, no rotations or mirroring, and do not manually route either MID net. Draw a board outline around them if desired. Save/close both editors. If group or layout application is unavailable, report the actual failure rather than manually reconstructing it.
+
+~~~sh
+python3 -m unittest -v
+python3 design_blocks.py /tmp/cc-block-source /tmp/cc-block-target/blocktest /tmp/cc-block-library.kicad_blocks /tmp/cc-block-report --version 10.0.9
+jq 'del(.source_checks,.target_checks)' /tmp/cc-block-report/report.json
+~~~
+
+The script checks two distinct hierarchical instances and six independent nets, matching resistor values, footprint identity/path, parity, and footprint geometry plus straight MID copper segments (relative positions, widths, layers) modulo translation against original R1/R2. It records the asset tree hashes and checks inputs unchanged. It does not assume DRC clean, verify arbitrary routed blocks, or automate GUI insertion. Target must contain exactly four resistors. If the source MID route contains arcs or vias, use a simple straight-segment route in the disposable source before exporting the block. Report if the library stores shared sheet definitions rather than independent files; do not change both instances to force a pass. After the first report, edit the value of one inserted block in a separate copy and record whether the other changes; independent-instance edit test is a separate step.
