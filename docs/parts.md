@@ -283,3 +283,25 @@ HTTP status (e.g. OLLAMA_HTTP_ERROR_CHAT_500); no raw response bodies are
 stored. The schema change produces a new benchmark run identity; prior
 failed results and PDFs are preserved. No external request, automatic
 model download, schema-free fallback, or automatic retry is introduced.
+
+
+### v3 line-addressed extraction (after real qwen3:4b run)
+
+The v2 HTTP issue was resolved on the user's daemon, but 0/17 strict cases
+passed (14 valid proposals, five structurally accepted, 17 usage reports).
+The model was responsible for freeform locator labels and exact PDF whitespace.
+The v3 schema asks only for a found decision, value, conditions, and numbered
+source-line range. The trusted host constructs the exact original contiguous
+quotation and a physical PDF page / excerpt-relative line locator. Explicit
+table/figure labels in the chosen span are retained as source mentions, not
+as inferred section identities. Missing decisions never create facts even if
+the model filled unused fields; the raw decision stays in the attempt record.
+Invalid bounds, oversized spans, missing values and nonliteral evidence still
+fail closed. No model-written text is used as a citation locator.
+
+Scoring v2 replaces freeform locator string matching with deterministic source
+location; the unchanged reference values, conditions, supporting phrases and
+abstention expectations are still checked. Previous runs remain preserved
+and are not comparable as identical protocols. This is not model qualification:
+a valid line selection can still support the wrong value, and human review
+remains mandatory. The benchmark records raw decisions and resolved facts.

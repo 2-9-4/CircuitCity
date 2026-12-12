@@ -19,7 +19,8 @@ from circuitcity.contracts.base import sha256
 from circuitcity.contracts.profiles import Capabilities, ExecutionProfile
 from circuitcity.contracts.tasks import Budget, TaskSpec, ToolGrant
 from circuitcity.parts.evaluation import load_cases, score
-from circuitcity.parts.extraction import CHECK, OP, FactProposal, check_extraction, register_extraction
+from circuitcity.parts.extraction import (CHECK, OP, LineProposal, check_extraction,
+                                          line_records, register_extraction, resolve_lines)
 from circuitcity.providers.ollama import OllamaBackend
 from circuitcity.workflow.scheduler import Scheduler
 
@@ -85,7 +86,7 @@ def main():
     runner = DirectRunner(backend, ops)
     config = {"profile": profile.model_dump(mode="json"), "budget": budget.model_dump(mode="json"),
               "operation": OP.version, "prompt": OP.instructions, "schema": OP.model.model_json_schema(),
-              "checker": CHECK.model_dump(mode="json"), "scoring_version": 1,
+              "checker": CHECK.model_dump(mode="json"), "scoring_version": 2,
               "cases": [{**asdict(case), "excerpt_sha256": sha256(excerpt.encode())}
                         for case, _, excerpt in cases]}
     run_id = hashlib.sha256(stable(config)).hexdigest()
@@ -115,7 +116,7 @@ def main():
                 print_case(previous, cached=True)
             continue
         context = stable({"manufacturer": manufacturer, "mpn": case.mpn, "page": case.page,
-                          "source_id": case.sha256, "name": case.question, "excerpt": excerpt})
+                          "source_id": case.sha256, "name": case.question, "lines": line_records(excerpt)})
         ref = ArtifactRef(artifact_id=uuid5(project, sha256(context)), sha256=sha256(context))
         input_path = "evidence/excerpt.json"
         scheduler.publish(Artifact(ref=ref, kind="evidence", media_type="application/json",
@@ -148,16 +149,24 @@ def main():
             status = scheduler.complete(result)
         # Failed or interrupted attempts are not automatically retried; preserve state.
         proposal = None
+        decision = None
+        resolution_error = False
         if result is not None and result.proposal is not None:
             try:
                 raw = scheduler.read_artifact(result.proposal.payload)
-                proposal = FactProposal.model_validate_json(OP.validate(raw), strict=True)
+                decision = LineProposal.model_validate_json(OP.validate(raw), strict=True)
+                proposal = resolve_lines(decision, excerpt, case.page)
             except ValueError:
-                pass
-        judged = score(case, excerpt, proposal, accepted=status == "succeeded")
+                resolution_error = decision is not None
+        judged = score(case, excerpt, proposal, accepted=status == "succeeded",
+                       source_locator=proposal.locator if proposal and proposal.found else None)
+        if resolution_error:
+            from circuitcity.parts.evaluation import Score
+            judged = Score(False, bool(decision.found), False, ("invalid_source_lines",))
         row = {"id": case.id, "document": case.document, "page": case.page,
                "status": status, "expected_found": case.expected_found,
                "proposal": proposal.model_dump(mode="json") if proposal is not None else None,
+               "decision": decision.model_dump(mode="json") if decision is not None else None,
                "usage": result.provenance.usage.model_dump(mode="json") if result is not None else None,
                "failure_code": result.failure_code if result is not None else None,
                **asdict(judged)}

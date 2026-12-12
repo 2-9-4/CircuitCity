@@ -80,7 +80,8 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
             calls.append(request)
             if fail[0]:
                 raise BackendError("OLLAMA_HTTP_ERROR_CHAT_500")
-            return ChatResponse(PROPOSAL.model_dump_json(),
+            return ChatResponse(json.dumps({"found": True, "value": "5 V", "conditions": "25 C",
+                                            "first_line": 2, "last_line": 2}),
                                 Usage(input_tokens=100, output_tokens=20,
                                       tool_calls=0, cost_usd_micros=0))
 

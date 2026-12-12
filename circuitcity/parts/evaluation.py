@@ -114,7 +114,8 @@ class Score:
     reasons: tuple[str, ...]
 
 
-def score(case: Case, excerpt: str, proposal: FactProposal | None, *, accepted: bool) -> Score:
+def score(case: Case, excerpt: str, proposal: FactProposal | None, *, accepted: bool,
+          source_locator: str | None = None) -> Score:
     """A valid quotation is necessary, not sufficient to prove the asserted value."""
     if proposal is None:
         return Score(False, False, False, ("no_valid_proposal",))
@@ -131,7 +132,8 @@ def score(case: Case, excerpt: str, proposal: FactProposal | None, *, accepted: 
             reasons.append("unsupported_quote")
         if folded(proposal.conditions).casefold() not in {folded(v).casefold() for v in case.conditions}:
             reasons.append("wrong_conditions")
-        if folded(proposal.locator).casefold() not in {folded(v).casefold() for v in case.locators}:
+        locators = (source_locator,) if source_locator is not None else case.locators
+        if folded(proposal.locator).casefold() not in {folded(v).casefold() for v in locators}:
             reasons.append("wrong_locator")
     wrong_assertion = proposal.found and any(r != "scheduler_rejected" for r in reasons)
     return Score(not reasons, wrong_assertion, wrong_assertion and accepted, tuple(reasons))

@@ -39,19 +39,84 @@ class FactProposal(BaseModel):
         return self
 
 
-OP = Operation("datasheet_fact", "2", "datasheet_fact", 2,
-    "Extract only the requested fact for the exact part from the supplied single page excerpt. "
-    "If absent or ambiguous, return found=false and empty strings. If present, return found=true "
-    "with value including units, a short contiguous verbatim quote (at most 1024 characters), actual table/section locator, "
-    "and explicit operating conditions (or 'not stated' if absent). Do not infer or invent.",
-    FactProposal, "scratch/datasheet_fact.json")
+class LineProposal(BaseModel):
+    """Model only decides value, applicable conditions, and supporting source line IDs."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    found: bool = Field(description="False if the exact requested fact is absent or ambiguous")
+    value: str = Field(max_length=512, description="Requested value with unit; empty if absent")
+    conditions: str = Field(max_length=512, description="Relevant explicit conditions, or 'not stated'")
+    first_line: int = Field(ge=0, le=2000, description="First supporting numbered line; 0 if absent")
+    last_line: int = Field(ge=0, le=2000, description="Last supporting numbered line; 0 if absent")
+
+
+def line_records(excerpt: str) -> list[dict[str, object]]:
+    # Preserve every original byte of decoded text, including whitespace and line breaks.
+    lines = excerpt.splitlines(keepends=True)
+    if not lines or len(lines) > 2000:
+        raise ValueError("Invalid excerpt line count")
+    return [{"n": n, "text": line} for n, line in enumerate(lines, 1)]
+
+
+def resolve_lines(proposal: LineProposal, excerpt: str, page: int) -> FactProposal:
+    """Reconstruct the exact quote and physical page locator without model rewriting.
+
+    Line numbers are relative to the granted excerpt, not the physical PDF page.
+    A false decision is an abstention; other fields are ignored, never persisted
+    as a fact. The raw decision is retained in the scheduler for audit.
+    """
+    if not proposal.found:
+        return FactProposal(found=False, value="", quote="", locator="", conditions="")
+    lines = excerpt.splitlines(keepends=True)
+    first, last = proposal.first_line, proposal.last_line
+    if not 1 <= first <= last <= len(lines) or last-first >= 8:
+        raise ValueError("Invalid supporting line range")
+    quote = "".join(lines[first-1:last]).strip()
+    if not quote or len(quote) > 1024 or not proposal.value.strip():
+        raise ValueError("Empty or oversized evidence/value")
+    # A table/figure label is included only if it literally occurs in the selected lines.
+    # This is a source pointer, not an assertion of the label's semantic scope.
+    import re
+    label = re.search(r"\\b(?:Table|Figure)\\s+\\d+[A-Za-z]?(?:\\.\\d+)*\\b", quote)
+    locator = f"PDF page {page}; excerpt lines {first}-{last}"
+    if label:
+        locator += f"; source mentions {label.group(0)}"
+    return FactProposal(found=True, value=proposal.value.strip(), quote=quote,
+                        locator=locator, conditions=proposal.conditions.strip() or "not stated")
+
+
+def context_excerpt(context: Mapping[str, object]) -> str:
+    records = context["lines"]
+    if not isinstance(records, list):
+        raise ValueError("Missing source line records")
+    chunks: list[str] = []
+    for n, record in enumerate(records, 1):
+        if (not isinstance(record, dict) or record.get("n") != n
+                or not isinstance(record.get("text"), str)):
+            raise ValueError("Invalid numbered source")
+        chunks.append(record["text"])
+    excerpt = "".join(chunks)
+    if records != line_records(excerpt):
+        raise ValueError("Source line boundaries changed")
+    return excerpt
+
+
+OP = Operation("datasheet_fact", "3", "datasheet_fact", 3,
+    "Extract the requested fact for the exact part from numbered source lines. "
+    "Return found=false if the fact is absent, ambiguous, or only given for another part. "
+    "For an absent fact set value and conditions to empty strings and both line numbers to 0. "
+    "For a present fact return found=true, the specific requested value with units, "
+    "only explicit conditions relevant to that value (or 'not stated'), and first_line and "
+    "last_line identifying the smallest contiguous set of source lines supporting the answer. "
+    "Do not copy or rewrite evidence text; code will retrieve the original lines. "
+    "Do not substitute typical for maximum, operating range for absolute maximum, or infer missing values.",
+    LineProposal, "scratch/datasheet_fact.json")
 
 
 def register_extraction(operations: Operations) -> None:
     operations.register(OP)
 
 
-CHECK = CheckSpec(check_id="datasheet_verbatim", implementation_version="1")
+CHECK = CheckSpec(check_id="datasheet_verbatim", implementation_version="2")
 
 
 def check_extraction(spec: TaskSpec, result: TaskResult, data: Mapping[UUID, bytes],
@@ -59,12 +124,14 @@ def check_extraction(spec: TaskSpec, result: TaskResult, data: Mapping[UUID, byt
     if result.proposal is None:
         raise ValueError("Missing proposal")
     context = json.loads(data[spec.inputs.artifacts[0].artifact_id])
-    proposal = FactProposal.model_validate_json(OP.validate(
+    proposal = LineProposal.model_validate_json(OP.validate(
         data[result.proposal.payload.artifact_id]), strict=True)
     findings: tuple[Finding, ...] = ()
-    if proposal.found and proposal.quote not in context["excerpt"]:
+    try:
+        resolve_lines(proposal, context_excerpt(context), context["page"])
+    except ValueError:
         findings = (Finding(finding_id=uuid4(), code="EVIDENCE_MISMATCH",
-            severity="error", message="Quote absent from granted excerpt",
+            severity="error", message="Invalid supporting source line range or value",
             blocking=True, check_id=CHECK.check_id),)
     return CheckResult(check_id=CHECK.check_id, implementation_version=CHECK.implementation_version,
                        inputs=candidate, status="violations" if findings else "passed",
@@ -89,7 +156,7 @@ def prepare_extraction(cache: EvidenceCache, scheduler: Scheduler, *, project_id
     if not blob.is_file() or hashlib.sha256(blob.read_bytes()).hexdigest() != digest:
         raise ValueError("Missing or corrupt source PDF")
     raw = json.dumps({"manufacturer": part.manufacturer, "mpn": part.mpn, "source_id": source_id,
-                      "page": page, "name": name, "excerpt": excerpt},
+                      "page": page, "name": name, "lines": line_records(excerpt)},
                      ensure_ascii=False, sort_keys=True).encode()
     ref = ArtifactRef(artifact_id=uuid5(NAMESPACE_URL, "cc-datasheet-input:" + sha256(raw)),
                       sha256=sha256(raw))
@@ -126,12 +193,12 @@ def store_proposal(cache: EvidenceCache, scheduler: Scheduler, task: TaskSpec,
     if result.proposal is None:
         return None
     raw = scheduler.read_artifact(result.proposal.payload)
-    proposal = FactProposal.model_validate_json(OP.validate(raw), strict=True)
+    decision = LineProposal.model_validate_json(OP.validate(raw), strict=True)
     context = json.loads(scheduler.read_artifact(task.inputs.artifacts[0]))
+    excerpt = context_excerpt(context)
+    proposal = resolve_lines(decision, excerpt, context["page"])
     if not proposal.found:
         return None
-    if proposal.quote not in context["excerpt"]:
-        raise ValueError("Quote is not present in granted excerpt")
     fact_id = result.provenance.attempt_id.hex
     with closing(cache._db()) as db:
         existing = db.execute("SELECT id FROM facts WHERE id=?", (fact_id,)).fetchone()
