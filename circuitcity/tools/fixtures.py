@@ -7,7 +7,7 @@ from pydantic import Field
 from circuitcity.contracts.artifacts import Artifact, ArtifactRef, EvidenceRef
 from circuitcity.contracts.base import Record, RelativePath, Text
 from circuitcity.contracts.tasks import Proposal
-from circuitcity.tools.registry import Registry, ToolContext, ToolError, decode
+from circuitcity.tools.registry import Registry, ToolContext, decode
 
 
 class ReadRequest(Record):

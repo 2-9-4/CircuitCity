@@ -296,3 +296,54 @@ def test_migration_v2_preserves_state(tmp_path):
     with sqlite3.connect(path) as c:
         assert c.execute("SELECT value FROM project_meta WHERE key='existing'").fetchone()[0] == "kept"
         assert c.execute("SELECT count(*) FROM tool_sessions").fetchone()[0] == 0
+
+def test_external_stdio_proposal_end_to_end(tmp_path):
+    h = Harness(tmp_path)
+    with host_bridge(h.broker) as path:
+        env = dict(os.environ, CIRCUITCITY_MCP_SOCKET=str(path), CIRCUITCITY_MCP_TOKEN=h.token)
+        proc = subprocess.Popen([sys.executable, "-m", "circuitcity.tools.mcp"],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, env=env)
+        def request(method, params=None, id=None):
+            message = {"jsonrpc": "2.0", "method": method}
+            if params is not None:
+                message["params"] = params
+            if id is not None:
+                message["id"] = id
+            proc.stdin.write(json.dumps(message) + "\n")
+            proc.stdin.flush()
+            if id is not None:
+                import select
+                assert select.select([proc.stdout], [], [], 10)[0], "MCP response timed out"
+                response = json.loads(proc.stdout.readline())
+                assert response["id"] == id
+                return response["result"]
+        def call(id, name, args):
+            reply = request("tools/call", {"name": name, "arguments": dump(args)}, id)
+            assert not reply["isError"], reply
+            return reply["structuredContent"]
+        try:
+            request("initialize", {"protocolVersion": "2025-06-18",
+                    "clientInfo": {"name": "fixture", "version": "1"}, "capabilities": {}}, 1)
+            request("notifications/initialized")
+            assert call(2, "read_artifact_v1", h.read)["text"] == "original"
+            query = QueryRequest(path=h.catalog.path, ref=h.catalog.ref, query="capacitor")
+            assert call(3, "query_catalog_v1", query)["hits"][0]["part"]["mpn"] == "C1"
+            a = Artifact.model_validate(call(4, "propose_patch_v1", h.patch)["artifact"])
+            proposal = Proposal(payload=a.ref, schema_name="fixture_patch", payload_schema_version=1,
+                                format="native_patch")
+            assert call(5, "submit_result_v1", SubmitRequest(proposal=proposal))["proposal"] == dump(proposal)
+        finally:
+            proc.stdin.close()
+            try:
+                assert proc.wait(timeout=5) == 0
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+                proc.stdout.close()
+                proc.stderr.close()
+    assert h.scheduler.status(h.spec.task_id) == "running"
+    h.broker.revoke(h.claim.attempt_id)
+    assert h.scheduler.complete(h.result()) == "succeeded"
+    assert h.scheduler.read_artifact(a.ref) == h.patch.patch.canonical_bytes()

@@ -21,8 +21,8 @@ from circuitcity.workflow.scheduler import Scheduler
 
 MAX_BYTES = 1024 * 1024
 NAME = re.compile(r"[a-z][a-z0-9_]{0,79}_v[1-9][0-9]*")
-I = TypeVar("I", bound=BaseModel)
-O = TypeVar("O", bound=BaseModel)
+InputT = TypeVar("InputT", bound=BaseModel)
+OutputT = TypeVar("OutputT", bound=BaseModel)
 
 
 class ToolError(Exception):
@@ -66,8 +66,8 @@ class Registry:
     def __init__(self) -> None:
         self._tools: dict[str, Tool] = {}
 
-    def register(self, name: str, description: str, inputs: type[I], outputs: type[O],
-                 handler: Callable[["ToolContext", I], O], *, network: bool = False) -> None:
+    def register(self, name: str, description: str, inputs: type[InputT], outputs: type[OutputT],
+                 handler: Callable[["ToolContext", InputT], OutputT], *, network: bool = False) -> None:
         if (not NAME.fullmatch(name) or name in self._tools
                 or any(word in name.split("_") for word in ("commit", "approve", "spawn"))
                 or inputs.model_config.get("extra") != "forbid"
