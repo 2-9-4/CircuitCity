@@ -84,11 +84,11 @@ def test_manifest_rejects_future_version(tmp_path):
 
 def test_migrations_idempotent_and_reject_other_store(tmp_path):
     db = tmp_path / "db.sqlite3"
-    assert migrate(db, "project") == migrate(db, "project") == 2
+    assert migrate(db, "project") == migrate(db, "project") == 3
     with sqlite3.connect(db) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
         conn.execute("INSERT INTO project_meta VALUES ('test', 'kept')")
-    assert migrate(db, "project") == 2
+    assert migrate(db, "project") == 3
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT value FROM project_meta").fetchone()[0] == "kept"
         conn.execute("PRAGMA user_version=99")
