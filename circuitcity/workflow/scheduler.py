@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+import json
 import sqlite3
 import time
 from uuid import UUID, uuid4
@@ -134,6 +135,15 @@ class Scheduler:
                 continue
             visited.add(id)
             row = self._task(c, id)
+            if row["accepted_result"]:
+                accepted = load_record(TaskResult, row["accepted_result"])
+                for artifact in accepted.artifacts:
+                    ref = artifact.ref
+                    c.execute("DELETE FROM workflow_current WHERE id=? AND digest=?",
+                              (str(ref.artifact_id), ref.sha256))
+                    for other in c.execute("SELECT id,spec FROM workflow_tasks"):
+                        if ref in self._spec(other).inputs.artifacts:
+                            todo.append(other["id"])
             active = row["active_attempt"]
             if active:
                 c.execute("UPDATE workflow_attempts SET status='stale' WHERE id=?", (active,))
@@ -181,6 +191,11 @@ class Scheduler:
         id = str(spec.task_id)
         with self._tx() as c:
             existing = c.execute("SELECT * FROM workflow_tasks WHERE id=?", (id,)).fetchone()
+            bound = c.execute("SELECT value FROM project_meta WHERE key='workflow_project_id'").fetchone()
+            if bound is None:
+                c.execute("INSERT INTO project_meta VALUES('workflow_project_id',?)", (str(spec.project_id),))
+            elif bound[0] != str(spec.project_id):
+                raise ValueError("Scheduler database belongs to another project")
             required = approval_required or spec.risk == "high"
             parent_id = str(parent) if parent else None
             if existing:
@@ -366,6 +381,14 @@ class Scheduler:
     def complete(self, result: TaskResult) -> str:
         """Validate result and bytes, run trusted checkers, persist or retry atomically."""
         with self._tx() as c:
+            prior = c.execute("SELECT * FROM workflow_attempts WHERE id=?",
+                              (str(result.provenance.attempt_id),)).fetchone()
+            if prior is not None and prior["result"] == result.canonical_bytes():
+                current = self._task(c, str(result.task_id))
+                if prior["status"] == "accepted" and current["accepted_result"] == prior["result"]:
+                    return "succeeded"
+                if prior["status"] == "awaiting_human" and current["active_attempt"] == prior["id"]:
+                    return "awaiting_human"
             row = self._active(c, result.task_id, result.provenance.attempt_id, "running")
             aid = row["active_attempt"]
             attempt = c.execute("SELECT * FROM workflow_attempts WHERE id=?", (aid,)).fetchone()
@@ -475,6 +498,8 @@ class Scheduler:
                 c.execute("UPDATE workflow_attempts SET status='cancelled' WHERE id=?", (row["active_attempt"],))
             c.execute("UPDATE workflow_tasks SET active_attempt=NULL WHERE id=?", (row["id"],))
             self._state(c, row["id"], "cancelled", "cancelled by host")
+            children = {r[0] for r in c.execute("SELECT id FROM workflow_tasks WHERE parent_id=?", (row["id"],))}
+            self._invalidate(c, children, "parent cancelled")
 
     def accepted(self, task_id: UUID) -> TaskResult:
         with self._tx() as c:
@@ -498,7 +523,6 @@ class Scheduler:
 
     def record_round(self, group_id: UUID, tasks: tuple[UUID, ...], state: ArtifactSet) -> str:
         """Trusted planner supplies the comparable state for a completed round."""
-        import json
         if not tasks or len(set(tasks)) != len(tasks) or not state.artifacts:
             raise ValueError("Round needs distinct completed tasks and comparable artifacts")
         with self._tx() as c:
@@ -516,8 +540,8 @@ class Scheduler:
             produced = {a.ref for r in rows for a in load_record(TaskResult, r["accepted_result"]).artifacts}
             if not set(state.artifacts) <= produced or not self._current(c, state):
                 raise ValueError("Round state must be current accepted output")
-            # New output IDs every round; compare content multiset, not UUIDs.
-            fingerprint = sha256(json.dumps(sorted(a.sha256 for a in state.artifacts)).encode())
+            # Planner supplies stable role order; compare corresponding bytes, not new IDs.
+            fingerprint = sha256(json.dumps([a.sha256 for a in state.artifacts]).encode())
             ordinal = g["rounds"] + 1
             status = ("converged" if g["fingerprint"] == fingerprint else
                       "blocked" if ordinal >= g["max_rounds"] else "running")
