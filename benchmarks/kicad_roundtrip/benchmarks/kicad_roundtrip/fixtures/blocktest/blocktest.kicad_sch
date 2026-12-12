@@ -1,0 +1,196 @@
+(kicad_sch
+	(version 20260306)
+	(generator "eeschema")
+	(generator_version "10.0")
+	(uuid "24a72c4a-30fa-43ee-a754-a24125da42a2")
+	(paper "A4")
+	(lib_symbols)
+	(label "outb"
+		(at 52.07 78.74 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "24079f47-ca54-4e67-b2f4-2a5a9ed5ffcf")
+	)
+	(label "outa"
+		(at 50.8 44.45 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "a9fb5be0-ee00-4a63-a7e1-f3fa31592ac2")
+	)
+	(label "inb"
+		(at 52.07 77.47 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "beb646f4-564f-4cf1-bf6c-d80c9bfed830")
+	)
+	(label "ina"
+		(at 50.8 40.64 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "c3823ed4-e230-4ce9-ba48-a395ec9dcd2c")
+	)
+	(group "SeriesPair1"
+		(uuid "11b40c3a-57ff-4855-8a1d-ba2aec7c408e")
+		(lib_id "cc-block-library:SeriesPair")
+		(members "63864130-7d74-4ea1-bfbb-e9c9fd8a39cc")
+	)
+	(group "SeriesPair"
+		(uuid "eb75edd7-9b92-4a77-97dd-b739c3218718")
+		(lib_id "cc-block-library:SeriesPair")
+		(members "7e39fddb-56b7-4428-a1b2-e572049db356")
+	)
+	(sheet
+		(at 52.07 76.2)
+		(size 28.575 24.765)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "63864130-7d74-4ea1-bfbb-e9c9fd8a39cc")
+		(property "Sheetname" "SeriesPair1"
+			(at 52.07 75.4884 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "SeriesPair.kicad_sch"
+			(at 52.07 101.5496 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(pin "IN" passive
+			(at 52.07 77.47 180)
+			(uuid "83b71e1c-5b82-48fc-a4ac-1f8742c41eae")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "OUT" passive
+			(at 52.07 78.74 180)
+			(uuid "e27c498f-67ee-46ab-a347-aaced41e0b7c")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(instances
+			(project "blocktest"
+				(path "/24a72c4a-30fa-43ee-a754-a24125da42a2"
+					(page "3")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 50.8 38.735)
+		(size 27.94 22.225)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "7e39fddb-56b7-4428-a1b2-e572049db356")
+		(property "Sheetname" "SeriesPair"
+			(at 50.8 38.0234 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "SeriesPair.kicad_sch"
+			(at 50.8 61.5446 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(pin "IN" passive
+			(at 50.8 40.64 180)
+			(uuid "ae5bba4f-f474-4647-89bc-17e03f0f2ed4")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "OUT" passive
+			(at 50.8 44.45 180)
+			(uuid "68dee2d7-5ea4-4667-bb5a-14f894ecab44")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(instances
+			(project "blocktest"
+				(path "/24a72c4a-30fa-43ee-a754-a24125da42a2"
+					(page "2")
+				)
+			)
+		)
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+	(embedded_fonts no)
+)
