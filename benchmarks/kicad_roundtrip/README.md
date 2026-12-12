@@ -91,3 +91,14 @@ python3 board_sync.py /tmp/cc-run-value /tmp/cc-run-board-gui --gui-project /tmp
 ~~~
 
 Send report.json from each run (or the compact backend summaries if large). The original value-run project stays untouched. Do not edit the baseline; if the optional worker fails, send worker.json. This is value-only synchronization, not general PCB update or Design Block qualification.
+
+## 7. Programmatic hierarchy and circuit creation
+
+Start from the synchronized direct board experiment (or GUI candidate). The script preserves the existing root objects and child/board files, emits a new child schematic with two 4.7k resistors and adds two sheet instances with root wires and local labels. It reads the cached Device:R library symbol and pin offsets from the stock-authored template, but emits all new geometry and instance records. Layout is fixture-specific, not an automatic placement solver.
+
+~~~sh
+python3 -m unittest -v
+python3 create_hierarchy.py /tmp/cc-run-board/direct/project /tmp/cc-run-create --version 10.0.9
+~~~
+
+Expected: R5/R6 and R7/R8 are new distinct instances, six additional nets, existing R1–R4 and all six original nets unchanged. New child plus root are the only changed native files. Board intentionally stale; parity expected to report missing footprints, not used as pass criterion for this step. A seeded missing wire must alter exported connectivity; export failure is not accepted as detecting a valid fault. Report contains generation_pass, new/old connectivity, object preservation and evidence. Inspect root and new child in stock KiCad, verify visible geometry/labels and save a separate copy. If successful, the next topology synchronization trial is F8 on a copy, add/position the four new footprints, and check that the original board objects remain untouched. Do not run F8 on the generated evidence copy until it is archived.
