@@ -87,7 +87,7 @@ def test_migrate_existing_v1(tmp_path):
         c.execute("PRAGMA user_version=1")
         c.execute("CREATE TABLE project_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)")
         c.execute("INSERT INTO project_meta VALUES('existing','kept')")
-    assert migrate(path, "project") == 2
+    assert migrate(path, "project") == 3
     with sqlite3.connect(path) as c:
         assert c.execute("SELECT value FROM project_meta WHERE key='existing'").fetchone()[0] == "kept"
         assert c.execute("SELECT count(*) FROM workflow_tasks").fetchone()[0] == 0
