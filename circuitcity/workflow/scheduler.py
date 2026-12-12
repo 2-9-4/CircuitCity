@@ -414,7 +414,7 @@ class Scheduler:
                 result.validate_for(spec)
                 if result.provenance.profile.billing not in ("none", "local_compute"):
                     raise ValueError("Nonlocal billing is disabled")
-                if result.provenance.profile.tier != "T0":
+                if result.status == "proposed" and result.provenance.profile.tier != "T0":
                     usage = result.provenance.usage
                     if ((spec.budget.input_tokens is not None and usage.input_tokens is None)
                             or (spec.budget.output_tokens is not None and usage.output_tokens is None)
@@ -511,6 +511,15 @@ class Scheduler:
             self._state(c, row["id"], "cancelled", "cancelled by host")
             children = {r[0] for r in c.execute("SELECT id FROM workflow_tasks WHERE parent_id=?", (row["id"],))}
             self._invalidate(c, children, "parent cancelled")
+
+    def attempt_checks(self, attempt_id: UUID) -> CheckSet | None:
+        """Trusted host diagnostic: check records even when a proposal was rejected."""
+        with self._tx() as c:
+            row = c.execute("SELECT checks FROM workflow_attempts WHERE id=?",
+                            (str(attempt_id),)).fetchone()
+            if row is None:
+                raise ValueError("Unknown attempt")
+            return load_record(CheckSet, row["checks"]) if row["checks"] else None
 
     def accepted(self, task_id: UUID) -> TaskResult:
         with self._tx() as c:
