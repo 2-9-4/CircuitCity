@@ -59,7 +59,7 @@ def check_extraction(spec: TaskSpec, result: TaskResult, data: Mapping[UUID, byt
     context = json.loads(data[spec.inputs.artifacts[0].artifact_id])
     proposal = FactProposal.model_validate_json(OP.validate(
         data[result.proposal.payload.artifact_id]), strict=True)
-    findings = ()
+    findings: tuple[Finding, ...] = ()
     if proposal.found and proposal.quote not in context["excerpt"]:
         findings = (Finding(finding_id=uuid4(), code="EVIDENCE_MISMATCH",
             severity="error", message="Quote absent from granted excerpt",
