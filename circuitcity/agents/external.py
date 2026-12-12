@@ -76,6 +76,7 @@ class CLIConfig:
     cloud_disabled: bool = False
     max_turns: int = 12
     native_account_enabled: bool = False
+    diagnostic: Callable[[dict[str, Any]], None] | None = None
 
 
 def _json(value: Any) -> str:
@@ -109,7 +110,7 @@ def _failure(text: str, *, phase: str = "run") -> str:
         return "ISOLATION_MISSING_RUNTIME"
     if any(x in lower for x in ("rate limit", "quota", "usage limit", "429", "overloaded")):
         return "QUOTA_OR_RATE_LIMIT"
-    if any(x in lower for x in ("unauthorized", "authentication", "not logged in", "login required", "401", "403")):
+    if any(x in lower for x in ("unauthorized", "authentication", "not logged in", "login required")) or re.search(r"\b(?:http(?: status)?[ :]+|status(?: code)?[ :]+)(?:401|403)\b", lower):
         return "AUTH_OR_ENTITLEMENT"
     if any(x in lower for x in ("unknown option", "unexpected argument", "unsupported", "unrecognized")):
         return "UNSUPPORTED_CLI"
@@ -166,7 +167,8 @@ async def _kill(proc: asyncio.subprocess.Process) -> None:
 
 
 async def execute(launch: Launch, timeout: float,
-                  cancel: asyncio.Event | None, revoke: Callable[[], None], *, phase: str = "run") -> bytes:
+                  cancel: asyncio.Event | None, revoke: Callable[[], None], *, phase: str = "run",
+                  diagnostic: Callable[[dict[str, Any]], None] | None = None) -> bytes:
     if timeout <= 0:
         raise AgentError("DEADLINE_EXCEEDED")
     if cancel is not None and cancel.is_set():
@@ -187,8 +189,12 @@ async def execute(launch: Launch, timeout: float,
             finally:
                 stdin.close()
         out, err, _, code = await asyncio.gather(_read(proc.stdout), _read(proc.stderr), send(), proc.wait())
-        if code != 0:
-            raise AgentError(_failure((out + err).decode("utf-8", errors="replace"), phase=phase))
+        failure = _failure((out + err).decode("utf-8", errors="replace"), phase=phase) if code else None
+        if diagnostic is not None:
+            diagnostic({"component": "cli", "phase": phase, "exit_code": code,
+                        "failure_code": failure, "stdout_bytes": len(out), "stderr_bytes": len(err)})
+        if failure is not None:
+            raise AgentError(failure)
         return out
     job = asyncio.create_task(communicate())
     stop = asyncio.create_task(cancel.wait()) if cancel is not None else None
@@ -242,7 +248,9 @@ def build_launch(profile: ExecutionProfile, config: CLIConfig, control: Path,
             # Put root configuration before tables (TOML table scope).
             text = 'model_provider = "cc_ollama"\n' + text.replace('\nmodel_provider = "cc_ollama"\n', '\n')
             text += '\n[model_providers.cc_ollama]\nname = "Ollama"\nwire_api = "responses"\n'
-            text += 'base_url = ' + _json(local_origin(config.endpoint) + "/v1/") + '\n'
+            text += 'base_url = ' + _json(local_origin(config.endpoint) + "/v1") + '\n'
+            text += 'requires_openai_auth = false\nenv_key = "CC_LOCAL_API_TOKEN"\nsupports_websockets = false\n'
+            env["CC_LOCAL_API_TOKEN"] = "ollama"
         else:
             text = 'forced_login_method = "chatgpt"\n' + text
         text += '\n[mcp_servers.circuitcity]\ncommand = ' + _json(relay) + '\n'
@@ -305,6 +313,14 @@ class ExternalRunner:
         start = datetime.now(timezone.utc)
         tick = time.monotonic()
         opened = False
+        gateway_events: list[dict[str, Any]] = []
+        def record(event: dict[str, Any]) -> None:
+            if event.get("component") == "ollama_gateway":
+                gateway_events.append(event)
+                if len(gateway_events) > 64:
+                    del gateway_events[0]
+            if self.config.diagnostic is not None:
+                self.config.diagnostic(event)
         counts: tuple[int, int] | None = None
         code: str | None = None
         status: Literal["proposed", "failed", "blocked", "cancelled"] = "blocked"
@@ -345,7 +361,7 @@ class ExternalRunner:
                 if self.profile.backend == "ollama_local":
                     # Both local engines go through a pinned, allowlisted gateway, not raw Ollama.
                     stack.enter_context(local_gateway(control / "ollama.sock", self.profile,
-                        config.endpoint, b.output_tokens, config.max_turns, claim.deadline))
+                        config.endpoint, b.output_tokens, config.max_turns, claim.deadline, diagnostic=record))
                     config = replace(config, endpoint="http://127.0.0.1:11434")
                 launch = build_launch(self.profile, config, control, socket, token, prompt,
                                       tools, b.context_tokens, b.output_tokens)
@@ -361,11 +377,11 @@ class ExternalRunner:
                 wrapped = config.isolation.wrap(launch, control, socket, self.profile)
                 probe = replace(wrapped, argv=(*wrapped.argv[:-len(launch.argv)], launch.argv[0], "--version"), prompt=b"")
                 version = await execute(probe, min(claim.deadline-time.time(), b.wall_seconds-(time.monotonic()-tick)),
-                                        cancel, lambda: None, phase="version")
+                                        cancel, lambda: None, phase="version", diagnostic=record)
                 if self.profile.engine_version not in re.findall(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.\-]+)?", version.decode("utf-8", errors="replace")):
                     raise AgentError("CLI_VERSION_CHANGED")
                 raw = await execute(wrapped, min(claim.deadline-time.time(), b.wall_seconds-(time.monotonic()-tick)),
-                                    cancel, lambda: self.broker.revoke(claim.attempt_id))
+                                    cancel, lambda: self.broker.revoke(claim.attempt_id), diagnostic=record)
                 counts = parse_usage(self.profile.engine, raw)
                 if self.profile.backend == "ollama_local":
                     verify_local(self.profile, self.config.endpoint, claim.deadline)
@@ -378,6 +394,13 @@ class ExternalRunner:
             status = "proposed"
         except (AgentError, ToolError) as exc:
             code = str(exc)
+            if self.profile.backend == "ollama_local" and code in (
+                    "AUTH_OR_ENTITLEMENT", "CLI_FAILED", "QUOTA_OR_RATE_LIMIT", "UNSUPPORTED_CLI"):
+                # A local protocol denial is not evidence of an account or quota problem.
+                failures = [e for e in gateway_events if e["http_status"] >= 400
+                            and e["code"] != "GATEWAY_COUNT_TOKENS_UNSUPPORTED"]
+                if failures and not any(e["code"] == "OLLAMA_INFERENCE_COMPLETED" for e in gateway_events):
+                    code = str(failures[-1]["code"])
             status = "cancelled" if code == "CANCELLED" else "failed" if code in (
                 "CLI_FAILED", "CLI_VERSION_PROBE_FAILED", "DEADLINE_EXCEEDED", "MISSING_SUBMISSION", "INVALID_CLI_OUTPUT",
                 "CLI_OUTPUT_LIMIT", "INCOMPLETE_CLI_RESULT", "BUDGET_EXCEEDED") else "blocked"

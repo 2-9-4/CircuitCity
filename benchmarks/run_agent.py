@@ -106,15 +106,20 @@ def main():
     claim = scheduler.claim()
     assert claim is not None
     broker = Broker(scheduler, fixture_registry())
+    diagnostics = []
+    def diagnostic(event):
+        if len(diagnostics) < 128:
+            diagnostics.append(event)
     runner = ExternalRunner(profile, CLIConfig(binary, isolation, endpoint=args.endpoint,
         cloud_disabled=args.confirm_cloud_disabled, max_turns=args.max_turns,
-        native_account_enabled=native), broker, {("fixture", "1"): INSTRUCTION})
+        native_account_enabled=native, diagnostic=diagnostic), broker, {("fixture", "1"): INSTRUCTION})
     result = asyncio.run(runner.run(claim))
     status = scheduler.complete(result)
     checks = scheduler.attempt_checks(claim.attempt_id)
     report = {"status": status, "result": result.model_dump(mode="json"),
               "checks": checks.model_dump(mode="json") if checks else None,
-              "events": scheduler.events(task.task_id), "tool_audit": broker.audit(claim.attempt_id)}
+              "events": scheduler.events(task.task_id), "tool_audit": broker.audit(claim.attempt_id),
+              "diagnostics": diagnostics}
     if status == "succeeded":
         report["patch"] = json.loads(scheduler.read_artifact(result.proposal.payload))
     path = out / "report.json"
@@ -125,7 +130,8 @@ def main():
                                   "model": profile.model, "backend": profile.backend},
                       "usage": result.provenance.usage.model_dump(mode="json"),
                       "tool_calls": [{"name": c.tool, "status": c.status} for c in result.provenance.tool_calls],
-                      "checks": report["checks"], "events": report["events"]}, indent=2))
+                      "checks": report["checks"], "events": report["events"],
+                      "diagnostics": diagnostics}, indent=2))
     return 0 if status == "succeeded" else 1
 
 

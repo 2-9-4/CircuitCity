@@ -1,4 +1,5 @@
 """Linux bubblewrap sandbox and narrowly scoped local Ollama HTTP gateway."""
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
@@ -8,6 +9,7 @@ import socketserver
 import sys
 from threading import Lock, Thread
 import time
+from urllib.parse import urlsplit
 from typing import Any, Iterator
 
 import httpx
@@ -66,24 +68,42 @@ def verify_local(profile: ExecutionProfile, endpoint: str, deadline: float) -> N
         raise AgentError("OLLAMA_PREFLIGHT_FAILED") from None
 
 
+def normalize_path(target: str) -> str:
+    """Accept only known protocol query variants, never an arbitrary URL."""
+    u = urlsplit(target)
+    if u.scheme or u.netloc or u.fragment:
+        raise AgentError("GATEWAY_PATH_DENIED")
+    if u.query and not (u.path in ("/v1/messages", "/v1/messages/count_tokens")
+                        and u.query == "beta=true"):
+        raise AgentError("GATEWAY_QUERY_DENIED")
+    return u.path
+
+
 def request_body(path: str, data: Any, model: str, limit: int) -> dict[str, Any]:
     """Reject provider-side built-ins, remote tools, model switching and stateful requests."""
-    if path not in ALLOWED_POST or not isinstance(data, dict) or data.get("model") != model:
-        raise AgentError("REQUEST_DENIED")
+    path = normalize_path(path)
+    if path not in ALLOWED_POST:
+        raise AgentError("GATEWAY_PATH_DENIED")
+    if not isinstance(data, dict):
+        raise AgentError("GATEWAY_INVALID_BODY")
+    if data.get("model") != model:
+        raise AgentError("GATEWAY_MODEL_MISMATCH")
     if (data.get("previous_response_id") or data.get("conversation") or data.get("background")
-            or data.get("store") is True or _remote(data)):
-        raise AgentError("REQUEST_DENIED")
+            or _remote(data)):
+        raise AgentError("GATEWAY_STATE_OR_REMOTE_DENIED")
+    if data.get("store") is True and path != "/v1/responses":
+        raise AgentError("GATEWAY_STATE_OR_REMOTE_DENIED")
     tools = data.get("tools", [])
     if not isinstance(tools, list):
-        raise AgentError("REQUEST_DENIED")
+        raise AgentError("GATEWAY_INVALID_TOOLS")
     for tool in tools:
         if not isinstance(tool, dict):
-            raise AgentError("REQUEST_DENIED")
+            raise AgentError("GATEWAY_INVALID_TOOLS")
         if path == "/v1/messages":
             if tool.get("type", "custom") != "custom" or "input_schema" not in tool:
-                raise AgentError("REQUEST_DENIED")
+                raise AgentError("GATEWAY_HOSTED_OR_UNSUPPORTED_TOOL")
         elif tool.get("type") != "function":
-            raise AgentError("REQUEST_DENIED")
+            raise AgentError("GATEWAY_HOSTED_OR_UNSUPPORTED_TOOL")
     # No remote image URL/file fetch. These adapters are initially text-only.
     def external_content(value: Any) -> bool:
         if isinstance(value, dict):
@@ -94,18 +114,18 @@ def request_body(path: str, data: Any, model: str, limit: int) -> dict[str, Any]
             return any(external_content(v) for v in value)
         return False
     if external_content(data.get("messages", data.get("input"))):
-        raise AgentError("REQUEST_DENIED")
+        raise AgentError("GATEWAY_UNSUPPORTED_CONTENT")
     result = dict(data)
     field = ALLOWED_POST[path]
     requested = result.get(field)
     if requested is not None and (type(requested) is not int or requested <= 0):
-        raise AgentError("REQUEST_DENIED")
+        raise AgentError("GATEWAY_INVALID_LIMIT")
     result[field] = min(limit, requested) if requested is not None else limit
     if path == "/v1/chat/completions":
         alternate = result.pop("max_completion_tokens", None)
         if alternate is not None:
             if type(alternate) is not int or alternate <= 0:
-                raise AgentError("REQUEST_DENIED")
+                raise AgentError("GATEWAY_INVALID_LIMIT")
             result[field] = min(result[field], alternate)
     if path == "/v1/responses":
         result["store"] = False
@@ -114,13 +134,21 @@ def request_body(path: str, data: Any, model: str, limit: int) -> dict[str, Any]
 
 @contextmanager
 def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, output_limit: int,
-                  max_requests: int, deadline: float) -> Iterator[Path]:
+                  max_requests: int, deadline: float, *,
+                  diagnostic: Callable[[dict[str, Any]], None] | None = None,
+                  transport: httpx.BaseTransport | None = None) -> Iterator[Path]:
     verify_local(profile, endpoint, deadline)
     origin = local_origin(endpoint)
     assert profile.model is not None
     model: str = profile.model
     lock = Lock()
     used = 0
+
+    def event(method: str, path: str, status: int, code: str) -> None:
+        if diagnostic is not None:
+            known = path if path in (*ALLOWED_POST, "/v1/models", "/v1/messages/count_tokens") else "other"
+            diagnostic({"component": "ollama_gateway", "method": method, "route": known,
+                        "http_status": status, "code": code})
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -130,17 +158,29 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, output_l
             super().setup()
             self.connection.settimeout(5)
 
-        def deny(self, code: int = 403) -> None:
-            self.send_response(code)
-            self.send_header("Content-Length", "0")
+        def deny(self, code: str, status: int = 400, path: str = "other") -> None:
+            event(self.command if self.command in ("GET", "POST") else "other", path, status, code)
+            # Structured stable error only, never upstream body or client-supplied strings.
+            raw = json.dumps({"error": {"message": code, "type": "invalid_request_error",
+                                        "code": code}}).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
+            self.wfile.write(raw)
 
         def do_GET(self) -> None:
-            if self.path != "/v1/models":
-                self.deny()
+            try:
+                path = normalize_path(self.path)
+            except (AgentError, ValueError):
+                self.deny("GATEWAY_PATH_DENIED", 404)
+                return
+            if path != "/v1/models":
+                self.deny("GATEWAY_PATH_DENIED", 404, path)
                 return
             data = json.dumps({"object": "list", "data": [
                 {"id": model, "object": "model", "owned_by": "local"}]}).encode()
+            event("GET", path, 200, "GATEWAY_MODEL_LIST")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
@@ -150,25 +190,34 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, output_l
         def do_POST(self) -> None:
             nonlocal used
             sent = False
+            path = "other"
             try:
+                path = normalize_path(self.path)
+                if path == "/v1/messages/count_tokens":
+                    # Optional Anthropic endpoint is not implemented by all Ollama versions.
+                    # Return unsupported, not a misleading authentication failure.
+                    self.deny("GATEWAY_COUNT_TOKENS_UNSUPPORTED", 404, path)
+                    return
                 if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) != 1:
-                    raise AgentError("REQUEST_DENIED")
+                    raise AgentError("GATEWAY_INVALID_LENGTH")
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= REQUEST_LIMIT:
-                    raise AgentError("REQUEST_DENIED")
-                data = request_body(self.path, json.loads(self.rfile.read(length)), model, output_limit)
+                    raise AgentError("GATEWAY_INVALID_LENGTH")
+                data = request_body(path, json.loads(self.rfile.read(length)), model, output_limit)
                 with lock:
                     if used >= max_requests:
-                        raise AgentError("REQUEST_LIMIT")
+                        raise AgentError("GATEWAY_REQUEST_LIMIT")
                     used += 1
                 verify_local(profile, endpoint, deadline)
-                headers = {"anthropic-version": "2023-06-01"} if self.path == "/v1/messages" else {}
+                headers = {"anthropic-version": "2023-06-01"} if path == "/v1/messages" else {}
                 with httpx.Client(trust_env=False, follow_redirects=False,
-                                  timeout=_remaining(deadline)) as client:
-                    with client.stream("POST", origin + self.path, json=data, headers=headers) as response:
+                                  timeout=_remaining(deadline), transport=transport) as client:
+                    with client.stream("POST", origin + path, json=data, headers=headers) as response:
                         if response.status_code != 200:
-                            self.deny(502)
+                            event("POST", path, response.status_code, "OLLAMA_UPSTREAM_HTTP_ERROR")
+                            self.deny("OLLAMA_UPSTREAM_HTTP_ERROR", 502, path)
                             return
+                        event("POST", path, 200, "OLLAMA_INFERENCE_STARTED")
                         self.send_response(200)
                         self.send_header("Content-Type", response.headers.get("content-type", "application/json"))
                         self.send_header("Connection", "close")
@@ -178,13 +227,21 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, output_l
                         for chunk in response.iter_bytes():
                             size += len(chunk)
                             if size > RESPONSE_LIMIT or time.time() >= deadline:
+                                event("POST", path, 200, "GATEWAY_RESPONSE_LIMIT_OR_DEADLINE")
                                 return
                             self.wfile.write(chunk)
                             self.wfile.flush()
-            except (AgentError, OSError, ValueError, httpx.HTTPError):
+                        event("POST", path, 200, "OLLAMA_INFERENCE_COMPLETED")
+            except AgentError as exc:
                 if not sent:
                     try:
-                        self.deny()
+                        self.deny(str(exc), 400, path)
+                    except OSError:
+                        pass
+            except (OSError, ValueError, httpx.HTTPError):
+                if not sent:
+                    try:
+                        self.deny("GATEWAY_IO_OR_INVALID_JSON", 400, path)
                     except OSError:
                         pass
 

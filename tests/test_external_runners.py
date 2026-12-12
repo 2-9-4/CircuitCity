@@ -1,16 +1,18 @@
 import asyncio
+import json
 from contextlib import contextmanager
 from pathlib import Path
 import sys
 import time
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from circuitcity.agents.external import (
     AgentError, CLIConfig, ExternalIsolation, ExternalRunner, _failure, build_launch, parse_usage,
 )
-from circuitcity.agents.isolation import BwrapIsolation, request_body
+from circuitcity.agents.isolation import BwrapIsolation, local_gateway, request_body
 from circuitcity.contracts.approval import CheckResult
 from circuitcity.contracts.artifacts import Artifact, ArtifactRef, ArtifactSet
 from circuitcity.contracts.base import sha256
@@ -239,7 +241,7 @@ def test_gateway_guards():
         ("/v1/responses", valid | {"input": [{"type": "input_image", "image_url": "https://example.com"}]}),
         ("/v1/messages", {"model": MODEL, "tools": [{"type": "web_search_20250305"}]}),
     ]:
-        with pytest.raises(AgentError, match="REQUEST_DENIED"):
+        with pytest.raises(AgentError, match="GATEWAY_"):
             request_body(path, data, MODEL, 100)
 
 
@@ -280,3 +282,54 @@ def test_non_system_cli_requires_explicit_mount(tmp_path):
         config.isolation.wrap(launch, control, sock, p)
     isolated = BwrapIsolation(executable=Path(sys.executable), runtime_roots=(cli,))
     assert str(cli) in isolated.wrap(launch, control, sock, p).argv
+
+def test_real_gateway_beta_query_and_diagnostics(tmp_path, monkeypatch):
+    p = profile("claude_code")
+    monkeypatch.setattr("circuitcity.agents.isolation.verify_local", lambda *args: None)
+    events = []
+    upstream = []
+    def respond(req):
+        upstream.append((req.url.path, json.loads(req.content), req.headers.get("authorization")))
+        return httpx.Response(200, json={"type": "message", "content": []})
+    sock = tmp_path / "gateway.sock"
+    with local_gateway(sock, p, "http://127.0.0.1:11434", 100, 5, time.time()+10,
+                       diagnostic=events.append, transport=httpx.MockTransport(respond)):
+        with httpx.Client(transport=httpx.HTTPTransport(uds=str(sock))) as client:
+            base = "http://localhost"
+            assert client.post(base + "/v1/messages?beta=true", json={"model": MODEL,
+                "max_tokens": 500, "messages": []}, headers={"Authorization": "private-secret"}).status_code == 200
+            assert client.post(base + "/v1/messages/count_tokens?beta=true", json={"model": MODEL}).status_code == 404
+            denied = client.post(base + "/v1/messages", json={"model": "other-private-name"})
+            assert denied.status_code == 400
+            assert denied.json()["error"]["code"] == "GATEWAY_MODEL_MISMATCH"
+            assert client.post(base + "/api/pull", json={"model": MODEL}).status_code == 400
+            assert client.post(base + "/v1/messages?other=private-secret",
+                               json={"model": MODEL}).status_code == 400
+    assert upstream == [("/v1/messages", {"model": MODEL, "max_tokens": 100, "messages": []}, None)]
+    assert any(e["code"] == "OLLAMA_INFERENCE_COMPLETED" for e in events)
+    assert "private-secret" not in json.dumps(events)
+    assert "other-private-name" not in json.dumps(events)
+
+
+def test_stateless_store_normalization():
+    data = request_body("/v1/responses", {"model": MODEL, "store": True, "input": "fixture"}, MODEL, 100)
+    assert data["store"] is False
+    with pytest.raises(AgentError, match="GATEWAY_STATE_OR_REMOTE_DENIED"):
+        request_body("/v1/responses", {"model": MODEL, "previous_response_id": "id"}, MODEL, 100)
+
+
+def test_gateway_reports_upstream_error_without_body(tmp_path, monkeypatch):
+    p = profile()
+    monkeypatch.setattr("circuitcity.agents.isolation.verify_local", lambda *args: None)
+    events = []
+    sock = tmp_path / "gateway.sock"
+    with local_gateway(sock, p, "http://127.0.0.1:11434", 100, 2, time.time()+10,
+                       diagnostic=events.append, transport=httpx.MockTransport(
+                           lambda req: httpx.Response(401, json={"error": "private-secret"}))):
+        with httpx.Client(transport=httpx.HTTPTransport(uds=str(sock))) as client:
+            response = client.post("http://localhost/v1/responses", json={"model": MODEL})
+            assert response.status_code == 502
+            assert response.json()["error"]["code"] == "OLLAMA_UPSTREAM_HTTP_ERROR"
+    assert any(e["http_status"] == 401 for e in events)
+    assert "private-secret" not in json.dumps(events)
+    assert "private-secret" not in response.text

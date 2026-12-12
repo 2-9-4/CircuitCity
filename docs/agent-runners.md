@@ -74,3 +74,7 @@ readlink -f "$(command -v codex)"
 readlink -f "$(command -v claude)"
 ```
 The read-only full-root mount above is only for /bin/true and must never be used to launch an agent. If the CLI resolves outside /usr and the mounted venv, pass a narrowly scoped installed runtime directory via --runtime-root. Do not mount the project or whole home. A namespace failure must be fixed at the host sandbox policy, not by bypassing isolation.
+
+### Diagnose local inference compatibility
+
+The smoke report includes bounded diagnostic records with CLI phase/exit status and gateway route/status/reason codes. No prompts, auth headers, upstream bodies or raw stderr are recorded. Local gateway errors are not equivalent to a provider account error. The Anthropic Messages beta query is normalized to the same local inference route; optional count_tokens reports unsupported (404), and Responses storage is forced off. The local Codex provider explicitly disables OpenAI account auth and uses a non-secret placeholder token. All other model, network, state and hosted-tool guards remain. A failed real smoke still needs its diagnostic records to establish the root cause.
