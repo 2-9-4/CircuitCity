@@ -1,6 +1,6 @@
 # ADR 0001 — Native KiCad editing backends
 
-Status: proposed; #1 spike in progress. Not a qualification or dependency selection.
+Status: backend direction selected for production implementation on KiCad 10.0.9; #1 remains open for fixture collection and explicit disposition of unmeasured candidates. Not a qualification of every operation.
 
 ## Decision under test
 
@@ -38,3 +38,9 @@ See benchmarks/kicad_roundtrip/README.md for the fixture, commands and remaining
 [Shared block edit measurement](../../benchmarks/kicad_roundtrip/results/2026-12-12-block-edit.md): user explicitly linked the second placement through KiCad's existing-sheet dialog. R1/R3 changed together; only affected footprint values updated, parity zero. Default to independent copies; offer linked definitions intentionally. A native group carrying library association is distinct from shared sheet linkage. Avoid redundant wrapping groups except when required by native operations; preserve provenance separately and verify before any removal. Leaf-sheet fork experiment passed.
 
 [Leaf-sheet fork measurement](../../benchmarks/kicad_roundtrip/results/2026-12-12-fork.md): fork retained all schematic instance identities and zero parity without touching the board; R1-only edit and sync passed. Prefer ordinary hierarchical sheets containing native Design Block groups (insert block with Place as sheet disabled) rather than grouped sheet symbols. This user-suggested pattern still needs F8/layout reuse qualification. Preserve native group association, no silent ungrouping.
+
+[Seeded PCB fault measurement](../../benchmarks/kicad_roundtrip/results/2026-12-12-pcb-fault.md): exact injected UUID identified, clearance 0.0500 mm versus required 0.2000 mm, source and schematic connectivity unchanged. One of two candidates produced a matching finding, as required.
+
+## Selected implementation direction
+
+Direct token-preserving native schematic edits and deterministic object generation; independent KiCad CLI oracle; native Design Blocks for reusable assets; optional pcbnew subprocess for demonstrated board operations on 10.0.9; future IPC adapter for migration. Never require legacy SWIG indefinitely or accept third-party whole-file rewriting without fixture-backed preservation. See [candidate review](../../benchmarks/kicad_roundtrip/results/2026-12-12-candidate-review.md) for upstream snapshots, licenses, maintenance indicators, reuse candidates and unmeasured limitations. Keep native F8 as topology fallback until an automated topology adapter is tested. Use independent copies by default, explicit linked definitions and verified leaf fork. Layout rules and internal group arrangement deferred to production. Do not block schematic adapter implementation on optional routing/IPC evaluations, but do not claim the entire comparison complete. Issue remains open for permanent native fixtures and disposition of remaining runtime comparisons.

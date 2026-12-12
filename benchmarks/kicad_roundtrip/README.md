@@ -188,3 +188,20 @@ jq 'del(.baseline) | .candidates |= map_values(del(.checks))' /tmp/cc-pcb-fault/
 Two independent copies receive a short straight track parallel to an existing track, on a distinct existing net, with nominal 0.05 mm copper edge gap (not a deliberate short). Test both sides separately. At least one must produce a native clearance violation citing the exact new UUID; unrelated baseline violations, mere shorts and execution errors do not pass. Original project stays untouched. If neither passes, inspect both native DRC JSONs and the actual configured clearance; this is a fixture-specific fault probe, not a rule editor. Do not fabricate these seeded boards.
 
 Preferred future native block placement: create an ordinary hierarchical sheet, then insert the Design Block inside it with Place as sheet off and Place as group on. The root sheet stays ungrouped; the group/library association stays within the child. Verify F8 with symbol grouping and Apply Design Block Layout in this arrangement during production qualification; not yet tested. See the fork result record.
+
+## 13. Capture permanent fixtures and finish the spike
+
+All primary direct/native workflow and fault experiments passed on KiCad 10.0.9. See [candidate review](results/2026-12-12-candidate-review.md) and [ADR](../../docs/adr/0001-native-kicad-backends.md). Optional unmeasured candidates are not mandatory dependencies.
+
+From the repository root on the fixture machine, copy only the explicit native files and block assets, not local settings, caches, or backups:
+
+~~~sh
+f=benchmarks/kicad_roundtrip/fixtures
+mkdir -p "$f/original" "$f/design-blocks/SeriesPair.kicad_block" "$f/blocktest"
+cp /tmp/cc-run-ksa/baseline/project/{fixture.kicad_pro,fixture.kicad_sch,fixture.kicad_pcb,channel.kicad_sch} "$f/original/"
+cp /tmp/cc-block-library.kicad_blocks/SeriesPair.kicad_block/SeriesPair.{json,kicad_sch,kicad_pcb} "$f/design-blocks/SeriesPair.kicad_block/"
+cp /tmp/cc-block-report/target/project/{blocktest.kicad_pro,blocktest.kicad_sch,blocktest.kicad_pcb,SeriesPair.kicad_sch} "$f/blocktest/"
+git status --short "$f"
+~~~
+
+Inspect project config, sheet references, native block metadata for private data/absolute paths. Do not commit global library tables or machine-specific local files. The blocktest fixture is the successful linked insertion before value edits. If a project depends on custom assets, include the necessary portable assets explicitly. Stage only reviewed fixtures and commit/push to the spike branch. Then rerun the initial note benchmark from the committed original fixture to a fresh output directory. No need to repeat the GUI experiments. Remaining kicad-tools read probes and Gordian/IPC experiments can be separately scoped; record unmeasured as such. Do not claim tests passed merely because source docs describe an API.
