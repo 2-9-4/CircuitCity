@@ -52,7 +52,7 @@ def board_geometry(board, refs, net):
             if t[1] != "segment":
                 raise ValueError("Fixture must use straight segments only, no arcs/vias on MID")
             segments.append((point(obj,"start"), point(obj,"end"),
-                             float(atom(obj,("(","width"))),atom(obj,("(","layer")))))
+                             float(atom(obj,("(","width"))),atom(obj,("(","layer"))))
     if set(fps) != set(refs) or not segments:
         raise ValueError("Missing footprints or routed MID segments: " + repr(refs))
     origin = fps[refs[0]][0]
