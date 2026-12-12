@@ -60,7 +60,7 @@ class Scheduler:
 
     def _task(self, c: sqlite3.Connection, id: str) -> sqlite3.Row:
         row = c.execute("SELECT * FROM workflow_tasks WHERE id=?", (id,)).fetchone()
-        if row is None:
+        if not isinstance(row, sqlite3.Row):
             raise ValueError(f"Unknown task {id}")
         return row
 

@@ -52,7 +52,7 @@ class Harness:
                         operation="fixture", operation_version="1",
                         inputs=ArtifactSet(artifacts=(source.ref,)), prerequisites=deps,
                         grant=ToolGrant(task_id=id, read_files=(source.path,),
-                                        scratch_write_files=("scratch/out.json",)),
+                                        scratch_write_files=(("scratch/next.json" if source.path == "scratch/out.json" else "scratch/out.json"),)),
                         risk=risk, preferred_tier="T0", budget=Budget(wall_seconds=10, tool_calls=0),
                         retry=RetryPolicy(max_attempts=attempts, repair_attempts=repairs),
                         checks=(CheckSpec(check_id="verify", implementation_version="1"),),
@@ -64,7 +64,7 @@ class Harness:
         now = datetime.fromtimestamp(self.now, timezone.utc)
         provenance = Provenance(profile=profile, attempt_id=claim.attempt_id, started_at=now,
                                 finished_at=now, usage=Usage(tool_calls=0, cost_usd_micros=0))
-        out = artifact(data, "scratch/out.json", output_id)
+        out = artifact(data, claim.spec.grant.scratch_write_files[0], output_id)
         if status == "proposed":
             (claim.directory / out.path).write_bytes(data)
         return TaskResult(result_id=uuid4(), task_id=claim.spec.task_id, task_digest=claim.spec.digest(),
