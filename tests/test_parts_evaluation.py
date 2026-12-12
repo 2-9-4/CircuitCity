@@ -69,6 +69,8 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
              (replace(CASE, id="second", question="Other supply max"), "Example",
               make_excerpt(CASE, TEXT))]
     monkeypatch.setattr(module, "load_cases", lambda _: cases)
+    (tmp_path / "manifest.json").write_text(json.dumps({"documents": [{"id": "test", "mpn": "ABC"}]}))
+    monkeypatch.setattr(module, "ROOT", tmp_path)
     calls = []
     fail = [True]
 
@@ -80,6 +82,7 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
             calls.append(request)
             assert "[2] supply max 5 V" in request.user
             assert "Question:" in request.user
+            assert 'Document part: "ABC"' in request.user
             if fail[0]:
                 raise BackendError("OLLAMA_HTTP_ERROR_CHAT_500")
             return ChatResponse(json.dumps({"value": "5 V", "conditions": "25 C",

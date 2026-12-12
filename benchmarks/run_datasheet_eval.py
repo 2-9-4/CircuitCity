@@ -72,6 +72,8 @@ def main():
     args = parser.parse_args()
 
     cases = load_cases(ROOT)
+    document_parts = {e['id']: e['mpn'] for e in
+                      json.loads((ROOT / 'manifest.json').read_text())['documents']}
     profile_id = uuid5(NAMESPACE_URL, stable([args.model, args.digest, args.version,
                                              args.endpoint, args.context]).decode())
     profile = ExecutionProfile(profile_id=profile_id, engine="direct", engine_version="1",
@@ -87,7 +89,8 @@ def main():
     config = {"profile": profile.model_dump(mode="json"), "budget": budget.model_dump(mode="json"),
               "operation": OP.version, "prompt": OP.instructions, "schema": OP.model.model_json_schema(),
               "checker": CHECK.model_dump(mode="json"), "scoring_version": 3,
-              "cases": [{**asdict(case), "excerpt_sha256": sha256(excerpt.encode())}
+              "cases": [{**asdict(case), "excerpt_sha256": sha256(excerpt.encode()),
+                         "document_part": document_parts[case.document]}
                         for case, _, excerpt in cases]}
     run_id = hashlib.sha256(stable(config)).hexdigest()
     work = args.work.resolve() / run_id
@@ -116,7 +119,8 @@ def main():
                 print_case(previous, cached=True)
             continue
         context = stable({"manufacturer": manufacturer, "mpn": case.mpn, "page": case.page,
-                          "source_id": case.sha256, "name": case.question, "lines": line_records(excerpt)})
+                          "source_id": case.sha256, "name": case.question,
+                          "document_part": document_parts[case.document], "lines": line_records(excerpt)})
         ref = ArtifactRef(artifact_id=uuid5(project, sha256(context)), sha256=sha256(context))
         input_path = "evidence/excerpt.json"
         scheduler.publish(Artifact(ref=ref, kind="evidence", media_type="application/json",

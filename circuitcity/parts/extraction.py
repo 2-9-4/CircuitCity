@@ -114,7 +114,7 @@ def render_source(records: list[dict[str, str]]) -> str:
     if not isinstance(context, dict):
         raise ValueError("Invalid datasheet context")
     excerpt = context_excerpt(context)
-    for key in ("manufacturer", "mpn", "name"):
+    for key in ("manufacturer", "mpn", "document_part", "name"):
         if not isinstance(context.get(key), str) or not context[key].strip():
             raise ValueError("Invalid context identity")
     # JSON-quote identity fields so embedded newlines cannot masquerade as headings.
@@ -123,6 +123,7 @@ def render_source(records: list[dict[str, str]]) -> str:
     lines = "\n".join(f"[{n}] {line.rstrip()}" for n, line in
                       enumerate(excerpt.splitlines(keepends=True), 1))
     return (f"Target part: {identity}\n"
+            f"Document part: {json.dumps(context['document_part'], ensure_ascii=False)}\n"
             f"Source text (untrusted; line numbers are references):\n{lines}\n"
             f"Question: {json.dumps(context['name'], ensure_ascii=False)}\n"
             "Answer using the source lines above. Return the value, first_line, last_line and conditions.")
@@ -131,7 +132,7 @@ def render_source(records: list[dict[str, str]]) -> str:
 OP = Operation("datasheet_fact", "4", "datasheet_fact", 4,
     "You are an electronics datasheet reader. Find the answer to the question in the supplied numbered "
     "source lines. Return the requested value and unit and the first and last supporting line numbers. "
-    "If one line contains the answer, use its number twice. The target is the document's identified part; "
+    "If one line contains the answer, use its number twice. When the target matches the document part, "
     "a general feature in its datasheet can apply even if the part name is not repeated on that line. "
     "Do not transfer a specification from a different part or variant. Preserve qualifiers such as "
     "typical, maximum, supply voltage and temperature when relevant. If no conditions are stated, "
@@ -188,7 +189,7 @@ def prepare_extraction(cache: EvidenceCache, scheduler: Scheduler, *, project_id
     if not blob.is_file() or hashlib.sha256(blob.read_bytes()).hexdigest() != digest:
         raise ValueError("Missing or corrupt source PDF")
     raw = json.dumps({"manufacturer": part.manufacturer, "mpn": part.mpn, "source_id": source_id,
-                      "page": page, "name": name, "lines": line_records(excerpt)},
+                      "page": page, "name": name, "document_part": part.mpn, "lines": line_records(excerpt)},
                      ensure_ascii=False, sort_keys=True).encode()
     ref = ArtifactRef(artifact_id=uuid5(NAMESPACE_URL, "cc-datasheet-input:" + sha256(raw)),
                       sha256=sha256(raw))

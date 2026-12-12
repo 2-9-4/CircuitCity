@@ -88,7 +88,7 @@ def test_line_evidence_preserves_exact_source_and_abstains():
 def test_source_renderer_is_readable_and_preserves_line_numbers():
     import json
     from circuitcity.parts.extraction import line_records, render_source
-    context = {"manufacturer": "Example", "mpn": "ABC", "name": "Maximum voltage?",
+    context = {"manufacturer": "Example", "mpn": "ABC", "document_part": "ABC", "name": "Maximum voltage?",
                "lines": line_records("Table 1\n   Vmax   12 V\n")}
     rendered = render_source([{"text": json.dumps(context)}])
     assert '[2]    Vmax   12 V' in rendered
