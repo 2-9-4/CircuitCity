@@ -15,6 +15,7 @@ from circuitcity.contracts.profiles import ExecutionProfile
 from circuitcity.contracts.routing import (ExecutionRecipe, Mode, Qualification, RouteChoice,
                                            RoutePlan, RoutePolicy, TaskFamily)
 from circuitcity.contracts.tasks import Budget, RetryPolicy, TaskResult, TaskSpec, ToolGrant
+from circuitcity.contracts.sessions import SessionScope
 from circuitcity.providers.ollama import DIGEST, local_model
 from circuitcity.workflow.scheduler import Scheduler
 
@@ -103,7 +104,7 @@ class Router:
         for reg in self.registrations.values():
             recipe = reg.recipe
             p = recipe.profile
-            if (recipe.family != family or recipe.mode != mode or not _allowed_profile(p)
+            if (reg.runner.profile != p or recipe.family != family or recipe.mode != mode or not _allowed_profile(p)
                     or recipe.read_paths != request.grant.read_files
                     or recipe.write_paths != request.grant.scratch_write_files
                     or not set(recipe.tools).issubset(request.grant.tools)
@@ -308,7 +309,9 @@ class Router:
         if reg is None or not isinstance(reg.runner, PiRunner):
             raise RoutingError("ROUTE_SESSION_RUNNER_REQUIRED")
         state = store.inspect(identity)
-        if state.generation != generation or state.scope.profile_digest != choice.recipe.profile.digest():
+        actual = SessionScope.for_task(choice.task, reg.runner.profile,
+            role=state.scope.role, workstream=state.scope.workstream)
+        if state.generation != generation or state.scope != actual:
             raise RoutingError("ROUTE_SESSION_IDENTITY_CHANGED")
         self.register(plan)
         if cancel is not None and cancel.is_set():

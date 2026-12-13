@@ -97,6 +97,8 @@ class BenchmarkEvidence(Record):
     purpose: Purpose
     expected_cases: tuple[Text, ...]
     trials: tuple[Trial, ...]
+    first_attempt_only: bool = True
+    implementation_current: bool = True
 
     @model_validator(mode="after")
     def identities(self) -> "BenchmarkEvidence":
@@ -149,6 +151,7 @@ class RoutePolicy(Record):
     def qualifies(self, recipe: ExecutionRecipe, qualification: Qualification) -> bool:
         e = qualification.evidence
         if (e.recipe_digest != recipe.digest() or e.purpose != self.purpose or not e.complete
+                or not e.first_attempt_only or not e.implementation_current
                 or len(e.trials) < self.min_cases or not e.correct or e.false_acceptances
                 or e.correct * 10000 < self.min_accuracy_bps * len(e.trials)):
             return False

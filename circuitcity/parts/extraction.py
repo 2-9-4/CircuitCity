@@ -14,7 +14,7 @@ from circuitcity.contracts.approval import CheckResult
 from circuitcity.contracts.artifacts import Artifact, ArtifactRef, ArtifactSet
 from circuitcity.contracts.base import sha256
 from circuitcity.contracts.profiles import ExecutionProfile
-from circuitcity.contracts.tasks import Budget, CheckSpec, Finding, TaskSpec, ToolGrant, TaskResult
+from circuitcity.contracts.tasks import Budget, CheckSpec, Finding, RetryPolicy, TaskSpec, ToolGrant, TaskResult
 from circuitcity.parts.evidence import EvidenceCache, PartIdentity
 from circuitcity.workflow.scheduler import Scheduler
 
@@ -172,9 +172,9 @@ def check_extraction(spec: TaskSpec, result: TaskResult, data: Mapping[UUID, byt
 
 
 
-def prepare_extraction(cache: EvidenceCache, scheduler: Scheduler, *, project_id: UUID,
-                       part: PartIdentity, source_id: str, page: int, name: str,
-                       excerpt: str, profile: ExecutionProfile, budget: Budget) -> TaskSpec:
+def _publish_extraction_source(cache: EvidenceCache, scheduler: Scheduler, *,
+                               part: PartIdentity, source_id: str, page: int, name: str,
+                               excerpt: str) -> tuple[ArtifactRef, str]:
     """Publish only a bounded exact excerpt; never download or send a whole PDF."""
     if not name.strip() or not excerpt.strip() or len(excerpt.encode()) > 16000:
         raise ValueError("Requested name and bounded excerpt required")
@@ -196,8 +196,16 @@ def prepare_extraction(cache: EvidenceCache, scheduler: Scheduler, *, project_id
     path = "evidence/datasheet_excerpt.json"
     scheduler.publish(Artifact(ref=ref, kind="evidence", media_type="application/json",
                                size_bytes=len(raw), path=path), raw)
-    # Deterministic task ID makes retries/resume explicit under the scheduler.
-    task_id = uuid5(project_id, sha256(raw) + ":" + profile.digest() + ":" + budget.digest()
+    return ref, path
+
+
+def prepare_extraction(cache: EvidenceCache, scheduler: Scheduler, *, project_id: UUID,
+                       part: PartIdentity, source_id: str, page: int, name: str,
+                       excerpt: str, profile: ExecutionProfile, budget: Budget) -> TaskSpec:
+    """Explicit single-profile smoke path; normal routing uses the semantic task below."""
+    ref, path = _publish_extraction_source(cache, scheduler, part=part, source_id=source_id,
+                                           page=page, name=name, excerpt=excerpt)
+    task_id = uuid5(project_id, ref.sha256 + ":" + profile.digest() + ":" + budget.digest()
                     + ":" + OP.version)
     return TaskSpec(task_id=task_id, project_id=project_id, stage="parts",
                     operation=OP.operation, operation_version=OP.version,
@@ -208,6 +216,31 @@ def prepare_extraction(cache: EvidenceCache, scheduler: Scheduler, *, project_id
                     preferred_tier=profile.tier,
                     required_capabilities=("structured_output",) if profile.tier != "T0" else (),
                     budget=budget, checks=(CHECK,), payload_schema=OP.schema_name,
+                    payload_schema_version=OP.schema_version)
+
+
+
+def prepare_routed_extraction(cache: EvidenceCache, scheduler: Scheduler, *, project_id: UUID,
+                              part: PartIdentity, source_id: str, page: int, name: str,
+                              excerpt: str, total_budget: Budget,
+                              task_id: UUID | None = None,
+                              retry: RetryPolicy = RetryPolicy(max_attempts=2, repair_attempts=1)) -> TaskSpec:
+    """Semantic request for direct or Pi extraction, never approves a fact.
+
+    Caller explicitly supplies the total route budget. The existing Pi registry
+    handles the only permitted tool names. Actual direct grants are narrowed to none.
+    """
+    from circuitcity.parts.pi_extraction import TOOLS
+    ref, path = _publish_extraction_source(cache, scheduler, part=part, source_id=source_id,
+                                           page=page, name=name, excerpt=excerpt)
+    identity = task_id or uuid4()
+    return TaskSpec(task_id=identity, project_id=project_id, stage="parts",
+                    operation=OP.operation, operation_version=OP.version,
+                    inputs=ArtifactSet(artifacts=(ref,)),
+                    grant=ToolGrant(task_id=identity, tools=TOOLS, read_files=(path,),
+                        scratch_write_files=(OP.output_path,), network="loopback"),
+                    risk="medium", preferred_tier="T1", budget=total_budget, retry=retry,
+                    checks=(CHECK,), payload_schema=OP.schema_name,
                     payload_schema_version=OP.schema_version)
 
 

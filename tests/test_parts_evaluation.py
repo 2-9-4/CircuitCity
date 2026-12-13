@@ -120,6 +120,29 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys, fa
     assert module.main() == 0
     assert len(calls) == 3
 
+    # A retried report is independently scoreable but cannot be promoted.
+    compare_script = script.with_name("compare_routes.py")
+    compare_spec = importlib.util.spec_from_file_location("route_compare_fixture", compare_script)
+    compare = importlib.util.module_from_spec(compare_spec)
+    compare_spec.loader.exec_module(compare)
+    monkeypatch.setattr(compare,"load_cases",lambda _:cases)
+    from circuitcity.contracts.routing import RoutePolicy, BenchmarkEvidence, Qualification, ExecutionRecipe
+    policy = RoutePolicy(min_cases=2)
+    assessment = compare.assess(report,policy,corpus=tmp_path)
+    assert assessment["correct"]==2 and assessment["complete"]
+    assert assessment["implementation_current"]
+    assert not assessment["meets_screen_thresholds"] and not assessment["approved_for_routing"]
+    evidence = BenchmarkEvidence.model_validate(assessment["evidence"])
+    recipe = ExecutionRecipe.model_validate(assessment["recipe"])
+    assert not evidence.first_attempt_only
+    assert not policy.qualifies(recipe,Qualification(evidence=evidence,reviewer_id="test",rationale="test"))
+    # Independently recompute correctness rather than trusting a report summary.
+    bad = json.loads(report.read_text())
+    bad["cases"][0]["correct"] = False
+    report.write_text(json.dumps(bad))
+    with pytest.raises(ValueError,match="independent scoring"):
+        compare.assess(report,policy,corpus=tmp_path)
+
 
 def test_line_addressing_does_not_make_wrong_claims_correct():
     from circuitcity.parts.extraction import LineProposal, resolve_lines

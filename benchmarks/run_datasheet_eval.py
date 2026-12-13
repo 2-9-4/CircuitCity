@@ -92,6 +92,7 @@ def recipe_for_eval(profile, budget, runtime, args):
     common = ["circuitcity/agents/runner.py", "circuitcity/providers/ollama.py",
               "circuitcity/parts/extraction.py", "circuitcity/parts/evaluation.py",
               "circuitcity/workflow/scheduler.py", "circuitcity/contracts/tasks.py",
+              "circuitcity/contracts/routing.py", "circuitcity/agents/routing.py",
               "benchmarks/run_datasheet_eval.py"]
     if profile.engine == "pi":
         common += ["circuitcity/agents/pi_runner.py", "circuitcity/agents/isolation.py",
@@ -108,7 +109,7 @@ def recipe_for_eval(profile, budget, runtime, args):
             payload_schema=OP.schema_name, payload_schema_version=OP.schema_version,
             checks=(CHECK,), risk="medium"),
         profile=profile, contract_digest=sha256(stable(contract)), budget=budget,
-        tools=TOOLS if profile.engine == "pi" else (), read_paths=("evidence/excerpt.json",),
+        tools=TOOLS if profile.engine == "pi" else (), read_paths=("evidence/datasheet_excerpt.json",),
         write_paths=(OP.output_path,),
         capabilities=("tool_calling",) if profile.engine == "pi" else ("structured_output",)), contract
 
@@ -239,7 +240,7 @@ def main():
                           "source_id": case.sha256, "name": case.question,
                           "document_part": document_parts[case.document], "lines": line_records(excerpt)})
         ref = ArtifactRef(artifact_id=uuid5(project, sha256(context)), sha256=sha256(context))
-        input_path = "evidence/excerpt.json"
+        input_path = "evidence/datasheet_excerpt.json"
         scheduler.publish(Artifact(ref=ref, kind="evidence", media_type="application/json",
                                    size_bytes=len(context), path=input_path), context)
         task_id = uuid5(project, case.id + ":" + ref.sha256)

@@ -73,11 +73,23 @@ def assess(path, policy, *, corpus=ROOT):
             continue
         trials.append(Trial(case_id=case.id,correct=correct,status=row["status"],
             usage=usage,phase=row.get("phase","unknown"),expected_found=case.expected_found))
-    evidence = BenchmarkEvidence(recipe_digest=recipe.digest(),suite_digest=sha256(stable(expected)),
-        report_digest=sha256(raw),purpose="task_family",expected_cases=tuple(known),trials=tuple(trials))
     # Explicit retries keep history but are not a first-attempt qualification sample.
     retried = bool(report["summary"].get("contains_explicit_retries")
                    or any((path.parent/"history").glob("*.json")))
+    root = Path(__file__).resolve().parents[1]
+    fingerprints = config["routing_contract"]["implementation_sha256"]
+    implementation_current = bool(fingerprints) and all(
+        not Path(name).is_absolute() and ".." not in Path(name).parts
+        and (root/name).is_file() and sha256((root/name).read_bytes()) == digest
+        for name,digest in fingerprints.items())
+    if recipe.profile.engine == "pi":
+        runtime = config["routing_contract"]["runtime"]
+        implementation_current = implementation_current and all(
+            sha256((root/"pi-worker"/name).read_bytes()) == runtime[key]
+            for name,key in (("worker.mjs","worker_sha256"),("package-lock.json","lock_sha256")))
+    evidence = BenchmarkEvidence(recipe_digest=recipe.digest(),suite_digest=sha256(stable(expected)),
+        report_digest=sha256(raw),purpose="task_family",expected_cases=tuple(known),trials=tuple(trials),
+        first_attempt_only=not retried,implementation_current=implementation_current)
     # Evaluate thresholds without publishing a trusted reviewer approval.
     provisional = Qualification(evidence=evidence,reviewer_id="unreviewed-screen",
                                 rationale="Threshold calculation only; not registered for routing")
@@ -100,7 +112,7 @@ def assess(path, policy, *, corpus=ROOT):
             "positive_cases":sum(t.expected_found is True for t in trials),
             "negative_correct":sum(t.correct for t in trials if t.expected_found is False),
             "negative_cases":sum(t.expected_found is False for t in trials),
-            "residency_phases":phases,"contains_explicit_retries":retried,
+            "residency_phases":phases,"contains_explicit_retries":retried,"implementation_current":implementation_current,
             "meets_screen_thresholds":meets,"approved_for_routing":False}
 
 
