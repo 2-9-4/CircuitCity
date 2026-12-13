@@ -21,7 +21,7 @@ def transcript_id(raw: bytes) -> str:
                 or len(entries) < 2 or any(not isinstance(e, dict) for e in entries)
                 or not any(e.get("type") == "message" for e in entries[1:])):
             raise ValueError("Invalid Pi session")
-        return header["id"]
+        return str(header["id"])
     except (ValueError, TypeError, IndexError, UnicodeError):
         raise AgentError("SESSION_TRANSCRIPT_INVALID") from None
 
