@@ -167,7 +167,7 @@ def prepare(pdf, cache, artifacts, device, source, *, chunk_pages=32,
                   for n in range(first, last + 1)]
             export_ms = round((time.monotonic() - t) * 1000)
             data = {"recipe_id": recipe_id, "range": [first, last],
-                    "document": doc.export_to_dict(), "markdown": md,
+                    "document": json.loads(json.dumps(doc.export_to_dict())), "markdown": md,
                     "tables": len(doc.tables), "pictures": len(doc.pictures),
                     "conversion_ms": conversion_ms, "export_ms": export_ms}
             atomic_json(path, {"data": data, "sha256": v1.digest(v1.stable(data))})
