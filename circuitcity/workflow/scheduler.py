@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 from circuitcity.contracts.approval import Approval, CheckResult, CheckSet
 from circuitcity.contracts.artifacts import Artifact, ArtifactRef, ArtifactSet
 from circuitcity.contracts.base import load_record, sha256
-from circuitcity.contracts.tasks import TaskResult, TaskSpec
+from circuitcity.contracts.tasks import Proposal, TaskResult, TaskSpec, ToolCall
 from circuitcity.storage.db import migrate
 
 PayloadValidator = Callable[[bytes], None]
@@ -389,6 +389,34 @@ class Scheduler:
             WHERE id=?""", (result.canonical_bytes(), candidate.canonical_bytes(), row["id"]))
         self._state(c, row["id"], "succeeded", "independent gates accepted")
 
+    def _broker_calls(self, c: sqlite3.Connection, aid: str) -> tuple[ToolCall, ...]:
+        return tuple(ToolCall(tool=r["tool"], call_id=UUID(r["call_id"]),
+                              status=r["status"], elapsed_ms=r["elapsed_ms"])
+                     for r in c.execute("SELECT * FROM tool_audit WHERE attempt_id=? AND charged=1 ORDER BY seq", (aid,)))
+
+    def _verify_broker(self, c: sqlite3.Connection, spec: TaskSpec, result: TaskResult, aid: str) -> None:
+        session = c.execute("SELECT * FROM tool_sessions WHERE attempt_id=?", (aid,)).fetchone()
+        if session is None:
+            if spec.grant.tools and result.status == "proposed":
+                raise ValueError("Tool-enabled task requires a broker session")
+            if result.provenance.tool_calls or (result.provenance.usage.tool_calls or 0):
+                raise ValueError("Reported tool use without broker session")
+            return
+        calls = self._broker_calls(c, aid)
+        if result.provenance.tool_calls != calls or result.provenance.usage.tool_calls != len(calls):
+            raise ValueError("Result does not match authoritative tool audit")
+        if result.status == "proposed" and "submit_result_v1" in spec.grant.tools:
+            if session["submission"] is None or result.proposal is None:
+                raise ValueError("Missing broker submission")
+            if load_record(Proposal, session["submission"]) != result.proposal:
+                raise ValueError("Result differs from staged submission")
+        if result.status == "proposed":
+            for artifact in result.artifacts:
+                stored = c.execute("SELECT record FROM tool_outputs WHERE attempt_id=? AND artifact_id=?",
+                                   (aid, str(artifact.ref.artifact_id))).fetchone()
+                if stored is None or stored["record"] != artifact.canonical_bytes():
+                    raise ValueError("Result artifact was not staged by broker")
+
     def complete(self, result: TaskResult) -> str:
         """Validate result and bytes, run trusted checkers, persist or retry atomically."""
         with self._tx() as c:
@@ -412,6 +440,7 @@ class Scheduler:
                 return "stale"
             try:
                 result.validate_for(spec)
+                self._verify_broker(c, spec, result, aid)
                 if result.provenance.profile.billing not in ("none", "local_compute"):
                     raise ValueError("Nonlocal billing is disabled")
                 if result.status == "proposed" and result.provenance.profile.tier != "T0":

@@ -60,6 +60,24 @@ MIGRATIONS: dict[Store, tuple[tuple[str, ...], ...]] = {
         )""",
         "CREATE INDEX workflow_dependents ON workflow_dependencies(prerequisite_id)",
         "CREATE INDEX workflow_task_status ON workflow_tasks(status)",
+    ), (
+        """CREATE TABLE tool_sessions (
+            attempt_id TEXT PRIMARY KEY REFERENCES workflow_attempts(id),
+            token_hash TEXT NOT NULL UNIQUE, revoked INTEGER NOT NULL DEFAULT 0,
+            submission BLOB
+        )""",
+        """CREATE TABLE tool_audit (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, attempt_id TEXT NOT NULL REFERENCES tool_sessions(attempt_id),
+            call_id TEXT NOT NULL UNIQUE, tool TEXT NOT NULL, status TEXT NOT NULL,
+            code TEXT, charged INTEGER NOT NULL, elapsed_ms INTEGER NOT NULL,
+            request_digest TEXT, response_digest TEXT
+        )""",
+        """CREATE TABLE tool_outputs (
+            attempt_id TEXT NOT NULL REFERENCES tool_sessions(attempt_id),
+            artifact_id TEXT NOT NULL, path TEXT NOT NULL, record BLOB NOT NULL,
+            PRIMARY KEY(attempt_id, artifact_id), UNIQUE(attempt_id,path)
+        )""",
+        "CREATE INDEX tool_audit_attempt ON tool_audit(attempt_id,seq)",
     )),
     "knowledge": ((
         "CREATE TABLE knowledge_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
