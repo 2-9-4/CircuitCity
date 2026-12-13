@@ -128,6 +128,24 @@ def test_repeated_price_starts_preserve_conflicting_tiers(tmp_path):
     assert len([p for p in details["prices"] if p["channel"] == "retail"]) == 2
     with sqlite3.connect(cat.snapshots / snap / "index.sqlite3") as db:
         assert db.execute("SELECT count(*) FROM prices WHERE lcsc='C1' AND channel='assembly'").fetchone()[0] == 5
-        assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "2"
+        assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "3"
     with sqlite3.connect(cat.snapshots / snap / "source.sqlite3") as db:
         assert db.execute("SELECT price FROM jlc_components WHERE lcsc=1").fetchone()[0] == "1-9:0.010,1-9:0.010,1-9:0.020,1-5:0.030,10-:0.002"
+
+
+def test_refresh_reuses_existing_snapshot_and_category_index(tmp_path, monkeypatch):
+    import circuitcity.parts.catalog as module
+    src = tmp_path / "upstream.sqlite3"
+    make_source(src)
+    cat = Catalog(tmp_path / "shared")
+    phases = []
+    snapshot = cat.refresh(src, source_url="fixture", progress=lambda p, n: phases.append((p, n)))
+    assert ("build_indexes", 4) in phases
+    assert ("published", 4) in phases
+    monkeypatch.setattr(module, "_attributes", lambda _: pytest.fail("unexpected re-index"))
+    phases.clear()
+    assert cat.refresh(src, source_url="fixture", progress=lambda p, n: phases.append((p, n))) == snapshot
+    assert ("reuse_snapshot", 0) in phases
+    assert cat.search(category="Resistors").candidates[0]["lcsc"] == "C1"
+    with sqlite3.connect(cat.snapshots / snapshot / "index.sqlite3") as db:
+        assert "category_order_idx" in {r[1] for r in db.execute("PRAGMA index_list(parts)")}
