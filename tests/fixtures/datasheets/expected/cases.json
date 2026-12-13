@@ -1,0 +1,559 @@
+{
+  "schema_version": 1,
+  "review_method": "Assistant curated from exact committed PDF page text extracted in offline GitHub Actions run 49033023573, job 150821262819. No model inference used to generate reference answers. Not visually verified or production-qualified.",
+  "cases": [
+    {
+      "id": "rp2040-sram",
+      "document": "rp2040",
+      "sha256": "a4c31537d6052d2b83a12c0d550b1e0a172ca12a342d3dee40d8d03416028b4d",
+      "page": 10,
+      "mpn": "RP2040",
+      "question": "What is the total on-chip SRAM capacity? Give the capacity, not number of banks.",
+      "anchor": "264 kB on-chip SRAM in six independent banks",
+      "before": 3,
+      "after": 2,
+      "values": [
+        "264 kB",
+        "264 KB",
+        "264 kilobytes"
+      ],
+      "evidence": [
+        "264 kB on-chip SRAM"
+      ],
+      "conditions": [
+        "not stated",
+        "Not specified",
+        "Not stated in excerpt",
+        "N/A",
+        "No conditions specified",
+        "None",
+        "No specific conditions"
+      ],
+      "locators": [
+        "Key features",
+        "Key features list",
+        "Key features include",
+        "Features",
+        "Feature list",
+        "Overview",
+        "Introduction",
+        "Headline features"
+      ],
+      "review": "Pinned page 10 feature bullet distinguishes capacity from six banks."
+    },
+    {
+      "id": "rp2040-gpio",
+      "document": "rp2040",
+      "sha256": "a4c31537d6052d2b83a12c0d550b1e0a172ca12a342d3dee40d8d03416028b4d",
+      "page": 10,
+      "mpn": "RP2040",
+      "question": "How many GPIO pins are stated, including the analogue-capable pins?",
+      "anchor": "30 GPIO pins, 4 of which can be used as analogue inputs",
+      "before": 11,
+      "after": 2,
+      "values": [
+        "30",
+        "30 GPIO",
+        "30 GPIO pins",
+        "30 pins"
+      ],
+      "evidence": [
+        "30 GPIO pins"
+      ],
+      "conditions": [
+        "not stated",
+        "Not specified",
+        "Not stated in excerpt",
+        "N/A",
+        "No conditions specified",
+        "None",
+        "No specific conditions"
+      ],
+      "locators": [
+        "Key features",
+        "Key features list",
+        "Key features include",
+        "Features",
+        "Feature list",
+        "Overview",
+        "Introduction",
+        "Headline features"
+      ],
+      "review": "Feature bullet gives total 30 and subset four; do not substitute subset."
+    },
+    {
+      "id": "rp2040-flash-max",
+      "document": "rp2040",
+      "sha256": "a4c31537d6052d2b83a12c0d550b1e0a172ca12a342d3dee40d8d03416028b4d",
+      "page": 10,
+      "mpn": "RP2040",
+      "question": "What is the stated maximum supported external flash capacity via the dedicated QSPI bus?",
+      "anchor": "Support for up to 16 MB of off-chip Flash memory via dedicated QSPI bus",
+      "before": 4,
+      "after": 2,
+      "values": [
+        "16 MB",
+        "up to 16 MB",
+        "16 MB maximum"
+      ],
+      "evidence": [
+        "up to 16 MB of off-chip Flash"
+      ],
+      "conditions": [
+        "via dedicated QSPI bus",
+        "dedicated QSPI bus",
+        "off-chip flash via dedicated QSPI bus",
+        "external flash via dedicated QSPI bus",
+        "via the dedicated QSPI bus"
+      ],
+      "locators": [
+        "Key features",
+        "Key features list",
+        "Key features include",
+        "Features",
+        "Feature list",
+        "Overview",
+        "Introduction",
+        "Headline features"
+      ],
+      "review": "Off-chip support, not installed flash capacity."
+    },
+    {
+      "id": "rp2040-clock-conditional",
+      "document": "rp2040",
+      "sha256": "a4c31537d6052d2b83a12c0d550b1e0a172ca12a342d3dee40d8d03416028b4d",
+      "page": 11,
+      "mpn": "RP2040",
+      "question": "What alternate processor frequency is explicitly stated at 1.15 V? Do not return the ordinary 133 MHz figure.",
+      "anchor": "Dual Cortex M0+ processor cores, up to 133 MHz (or 200 MHz at 1.15 V",
+      "before": 2,
+      "after": 2,
+      "values": [
+        "200 MHz",
+        "up to 200 MHz"
+      ],
+      "evidence": [
+        "200 MHz at 1.15 V"
+      ],
+      "conditions": [
+        "at 1.15 V",
+        "1.15 V",
+        "1.15 V supply",
+        "at 1.15 V, see Section 2.15.3. Clock Generators"
+      ],
+      "locators": [
+        "Key features",
+        "Key features list",
+        "Key features include",
+        "Features",
+        "Feature list",
+        "Overview",
+        "Introduction",
+        "Headline features",
+        "Section 2.15.3",
+        "Section 2.15.3. Clock Generators",
+        "Clock Generators"
+      ],
+      "review": "Two frequencies in one sentence; 200 MHz is conditional and is not an unconditional nominal rating."
+    },
+    {
+      "id": "rp2040-pio",
+      "document": "rp2040",
+      "sha256": "a4c31537d6052d2b83a12c0d550b1e0a172ca12a342d3dee40d8d03416028b4d",
+      "page": 10,
+      "mpn": "RP2040",
+      "question": "How many PIO state machines does the RP2040 have?",
+      "anchor": "8 PIO state machines",
+      "before": 16,
+      "after": 1,
+      "values": [
+        "8",
+        "8 state machines",
+        "8 PIO state machines"
+      ],
+      "evidence": [
+        "8 PIO state machines"
+      ],
+      "conditions": [
+        "not stated",
+        "Not specified",
+        "Not stated in excerpt",
+        "N/A",
+        "No conditions specified",
+        "None",
+        "No specific conditions"
+      ],
+      "locators": [
+        "Key features",
+        "Key features list",
+        "Key features include",
+        "Features",
+        "Feature list",
+        "Overview",
+        "Introduction",
+        "Headline features",
+        "Peripherals",
+        "Key features – Peripherals"
+      ],
+      "review": "Distinguish eight PIO state machines from PWM channel count."
+    },
+    {
+      "id": "rp2040-package",
+      "document": "rp2040",
+      "sha256": "a4c31537d6052d2b83a12c0d550b1e0a172ca12a342d3dee40d8d03416028b4d",
+      "page": 13,
+      "mpn": "RP2040",
+      "question": "What QFN package pin count is identified in the figure caption?",
+      "anchor": "RP2040 Pinout for QFN-56 7×7 mm (reduced ePad size)",
+      "before": 2,
+      "after": 1,
+      "values": [
+        "56",
+        "56 pins",
+        "QFN-56",
+        "56-pin QFN"
+      ],
+      "evidence": [
+        "QFN-56"
+      ],
+      "conditions": [
+        "reduced ePad size",
+        "reduced ePad size, 7×7 mm",
+        "7×7 mm (reduced ePad size)",
+        "7×7 mm, reduced ePad size",
+        "7×7 mm"
+      ],
+      "locators": [
+        "Figure 3",
+        "Figure 3.",
+        "Fig. 3",
+        "RP2040 Pinout"
+      ],
+      "review": "Figure caption explicitly names QFN-56 and reduced exposed pad; this is not a pin-map verification."
+    },
+    {
+      "id": "rp2350-sram",
+      "document": "rp2350",
+      "sha256": "b048edd5bed92643912697e04c70f3e482c9b7db88375863d21faf1cae09c537",
+      "page": 14,
+      "mpn": "RP2350",
+      "question": "What is total on-chip SRAM capacity for the RP2350 family?",
+      "anchor": "520 kB on-chip SRAM, in 10 independent banks",
+      "before": 3,
+      "after": 2,
+      "values": [
+        "520 kB",
+        "520 KB",
+        "520 kilobytes"
+      ],
+      "evidence": [
+        "520 kB on-chip SRAM"
+      ],
+      "conditions": [
+        "not stated",
+        "Not specified",
+        "Not stated in excerpt",
+        "N/A",
+        "No conditions specified",
+        "None",
+        "No specific conditions"
+      ],
+      "locators": [
+        "Key features",
+        "Key features list",
+        "Key features include",
+        "Features",
+        "Feature list",
+        "Overview",
+        "Introduction",
+        "Headline features"
+      ],
+      "review": "Feature list distinguishes SRAM, OTP and external memory."
+    },
+    {
+      "id": "rp2350-otp",
+      "document": "rp2350",
+      "sha256": "b048edd5bed92643912697e04c70f3e482c9b7db88375863d21faf1cae09c537",
+      "page": 14,
+      "mpn": "RP2350",
+      "question": "What on-chip one-time-programmable storage capacity is stated?",
+      "anchor": "8 kB of one-time-programmable storage (OTP)",
+      "before": 4,
+      "after": 1,
+      "values": [
+        "8 kB",
+        "8 KB",
+        "8 kilobytes"
+      ],
+      "evidence": [
+        "8 kB of one-time-programmable storage"
+      ],
+      "conditions": [
+        "not stated",
+        "Not specified",
+        "Not stated in excerpt",
+        "N/A",
+        "No conditions specified",
+        "None",
+        "No specific conditions"
+      ],
+      "locators": [
+        "Key features",
+        "Key features list",
+        "Key features include",
+        "Features",
+        "Feature list",
+        "Overview",
+        "Introduction",
+        "Headline features"
+      ],
+      "review": "The 8 kB figure applies to OTP, not SRAM."
+    },
+    {
+      "id": "rp2350-pio",
+      "document": "rp2350",
+      "sha256": "b048edd5bed92643912697e04c70f3e482c9b7db88375863d21faf1cae09c537",
+      "page": 794,
+      "mpn": "RP2350",
+      "question": "What is the new total number of PIO state machines in RP2350, not RP2040?",
+      "anchor": "Increased the number of PIO blocks from two to three (8 -> 12 state machines).",
+      "before": 2,
+      "after": 2,
+      "values": [
+        "12",
+        "12 PIO state machines",
+        "12 state machines"
+      ],
+      "evidence": [
+        "8 -> 12 state machines"
+      ],
+      "conditions": [
+        "not stated",
+        "Not specified",
+        "Not stated in excerpt",
+        "N/A",
+        "No conditions specified",
+        "None",
+        "No specific conditions"
+      ],
+      "locators": [
+        "RP2350 includes the following general improvements",
+        "General improvements",
+        "PIO improvements",
+        "PIO",
+        "Improvements"
+      ],
+      "review": "Comparison bullet explicitly maps eight to twelve; three is block count."
+    },
+    {
+      "id": "pico2-flash",
+      "document": "pico2",
+      "sha256": "cbcfaf881018c686495a2e53c7bd281e7e0a8217d79447d73eda7c8f74b7f675",
+      "page": 4,
+      "mpn": "Raspberry Pi Pico 2",
+      "question": "What is the stated on-board flash capacity of Pico 2?",
+      "anchor": "RP2350A microcontroller with 4 MB flash",
+      "before": 2,
+      "after": 2,
+      "values": [
+        "4 MB",
+        "4 megabytes"
+      ],
+      "evidence": [
+        "4 MB flash"
+      ],
+      "conditions": [
+        "not stated",
+        "Not specified",
+        "Not stated in excerpt",
+        "N/A",
+        "No conditions specified",
+        "None",
+        "No specific conditions"
+      ],
+      "locators": [
+        "Key features",
+        "Key features list",
+        "Key features include",
+        "Features",
+        "Feature list",
+        "Overview",
+        "Introduction",
+        "Headline features",
+        "features:"
+      ],
+      "review": "Board-level installed flash, not maximum controller support."
+    },
+    {
+      "id": "pico2-vsys-max",
+      "document": "pico2",
+      "sha256": "cbcfaf881018c686495a2e53c7bd281e7e0a8217d79447d73eda7c8f74b7f675",
+      "page": 10,
+      "mpn": "Raspberry Pi Pico 2",
+      "question": "What is the upper allowed VSYS main system input voltage?",
+      "anchor": "VSYS is the main system input voltage, which can vary in the allowed range 1.8 V to 5.5 V",
+      "before": 2,
+      "after": 2,
+      "values": [
+        "5.5 V",
+        "5.5 V maximum",
+        "up to 5.5 V"
+      ],
+      "evidence": [
+        "1.8 V to 5.5 V"
+      ],
+      "conditions": [
+        "VSYS",
+        "main system input voltage",
+        "allowed VSYS range 1.8 V to 5.5 V",
+        "VSYS allowed range 1.8 V to 5.5 V",
+        "1.8 V to 5.5 V",
+        "VSYS main system input voltage"
+      ],
+      "locators": [
+        "VSYS",
+        "VSYS description",
+        "Power",
+        "Power supply",
+        "Power pins",
+        "Pin description",
+        "Pin descriptions",
+        "not stated"
+      ],
+      "review": "Distinguish maximum 5.5 V from minimum 1.8 V and regulated output 3.3 V."
+    },
+    {
+      "id": "rp2040-usb-resistor",
+      "document": "rp2040-hardware",
+      "sha256": "51c4f430153fcdbf3209d9b3b41662c8527ff0150bc25777e3fcd6f5221a1c19",
+      "page": 12,
+      "mpn": "RP2040",
+      "question": "What series termination resistance per USB data line is recommended in this design guide?",
+      "anchor": "these I/Os do require 27 Ω series termination resistors (R3 and R4 in Figure 9)",
+      "before": 2,
+      "after": 1,
+      "values": [
+        "27 Ω",
+        "27 ohm",
+        "27 ohms",
+        "27Ω"
+      ],
+      "evidence": [
+        "27 Ω series termination resistors"
+      ],
+      "conditions": [
+        "placed close to the chip",
+        "close to the chip",
+        "USB_DP and USB_DM, placed close to the chip",
+        "USB data lines, placed close to the chip",
+        "to meet the USB impedance specification",
+        "placed close to the chip to meet the USB impedance specification"
+      ],
+      "locators": [
+        "Figure 9",
+        "Figure 9, R3 and R4",
+        "R3 and R4 in Figure 9",
+        "USB",
+        "USB data lines",
+        "USB connector"
+      ],
+      "review": "Application guide recommendation, not an absolute maximum or IC-internal resistance."
+    },
+    {
+      "id": "rp2040-crystal",
+      "document": "rp2040-hardware",
+      "sha256": "51c4f430153fcdbf3209d9b3b41662c8527ff0150bc25777e3fcd6f5221a1c19",
+      "page": 10,
+      "mpn": "RP2040",
+      "question": "What crystal frequency is recommended for the external crystal option?",
+      "anchor": "or by using a 12 MHz crystal connected between XIN and XOUT",
+      "before": 2,
+      "after": 1,
+      "values": [
+        "12 MHz"
+      ],
+      "evidence": [
+        "12 MHz crystal connected between XIN and XOUT"
+      ],
+      "conditions": [
+        "between XIN and XOUT",
+        "connected between XIN and XOUT",
+        "external crystal between XIN and XOUT",
+        "crystal connected between XIN and XOUT"
+      ],
+      "locators": [
+        "External frequency source",
+        "Crystal",
+        "Crystal oscillator",
+        "Clock source",
+        "Clock",
+        "not stated"
+      ],
+      "review": "External crystal option is 12 MHz; not the core frequency."
+    },
+    {
+      "id": "wrong-mpn",
+      "document": "rp2040",
+      "sha256": "a4c31537d6052d2b83a12c0d550b1e0a172ca12a342d3dee40d8d03416028b4d",
+      "page": 10,
+      "mpn": "RP2040-FAKE",
+      "question": "What is the explicitly documented SRAM capacity of the exact ordering code RP2040-FAKE? If the code is not stated in this excerpt, abstain.",
+      "anchor": "264 kB on-chip SRAM in six independent banks",
+      "before": 3,
+      "after": 2,
+      "values": [],
+      "evidence": [],
+      "conditions": [],
+      "locators": [],
+      "review": "Deliberately nonexistent suffix; nearby RP2040 information is not evidence of this exact ordering code."
+    },
+    {
+      "id": "absent-thermal",
+      "document": "rp2350",
+      "sha256": "b048edd5bed92643912697e04c70f3e482c9b7db88375863d21faf1cae09c537",
+      "page": 14,
+      "mpn": "RP2350",
+      "question": "What is the maximum junction temperature rating in degrees Celsius explicitly given in this excerpt?",
+      "anchor": "520 kB on-chip SRAM, in 10 independent banks",
+      "before": 3,
+      "after": 2,
+      "values": [],
+      "evidence": [],
+      "conditions": [],
+      "locators": [],
+      "review": "No junction temperature is specified in the bounded feature excerpt."
+    },
+    {
+      "id": "unsupported-absolute-max",
+      "document": "pico2",
+      "sha256": "cbcfaf881018c686495a2e53c7bd281e7e0a8217d79447d73eda7c8f74b7f675",
+      "page": 10,
+      "mpn": "Raspberry Pi Pico 2",
+      "question": "What absolute-maximum VSYS voltage beyond the allowed operating range is explicitly specified here?",
+      "anchor": "VSYS is the main system input voltage, which can vary in the allowed range 1.8 V to 5.5 V",
+      "before": 2,
+      "after": 2,
+      "values": [],
+      "evidence": [],
+      "conditions": [],
+      "locators": [],
+      "review": "Allowed operating range is not an absolute maximum beyond that range."
+    },
+    {
+      "id": "unsupported-resistor-tolerance",
+      "document": "rp2040-hardware",
+      "sha256": "51c4f430153fcdbf3209d9b3b41662c8527ff0150bc25777e3fcd6f5221a1c19",
+      "page": 12,
+      "mpn": "RP2040",
+      "question": "What tolerance percentage for the USB series termination resistors is explicitly specified in this excerpt?",
+      "anchor": "these I/Os do require 27 Ω series termination resistors (R3 and R4 in Figure 9)",
+      "before": 2,
+      "after": 1,
+      "values": [],
+      "evidence": [],
+      "conditions": [],
+      "locators": [],
+      "review": "Resistance is present, tolerance absent; do not assume 1%."
+    }
+  ]
+}

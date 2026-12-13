@@ -79,7 +79,9 @@ class OllamaBackend:
         try:
             async with client.stream(method, self.origin + path, json=body) as response:
                 if response.status_code != 200:
-                    raise BackendError("OLLAMA_HTTP_ERROR")
+                    # Only fixed internal endpoint names and numeric status; no response body.
+                    endpoint = path.rsplit("/", 1)[-1].upper()
+                    raise BackendError(f"OLLAMA_HTTP_ERROR_{endpoint}_{response.status_code}")
                 data = bytearray()
                 async for chunk in response.aiter_bytes():
                     data.extend(chunk)
