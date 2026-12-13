@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "provenance": "operator-pasted probe summaries and one detailed report; original files not byte verified",
+  "tested_commit": "11a6631fff934de719dafcf215453b6a455ab979",
+  "operation": "datasheet_fact:5",
+  "checker": "datasheet_verbatim:2",
+  "case": "rp2040-sram",
+  "context_tokens": 8192,
+  "input_budget": 6144,
+  "output_budget": 2048,
+  "hardware_label": "local-gpu",
+  "gpu": "RTX 4060 8 GB (operator earlier snapshot)",
+  "cases_per_configuration": 1,
+  "expected_cases": 17,
+  "production_qualified": false,
+  "probes": [
+    {
+      "model": "nemotron-3.5-bolt:e4b",
+      "thinking": "off",
+      "run_id": "66e7fdc73aebd488028c929c51d794987fa0a2c4f13faa01fc73f357b5e3988b",
+      "correct": true,
+      "input_tokens": 650,
+      "output_tokens": 25,
+      "elapsed_ms": 4001
+    },
+    {
+      "model": "nemotron-3.5-bolt:e4b",
+      "thinking": "on",
+      "run_id": "a5add2aeae7ff50d83d52f5ac7fbd577d81e095c2e256d508afce61f9ec93c8e",
+      "correct": false,
+      "input_tokens": 652,
+      "output_tokens": 527,
+      "elapsed_ms": 3396,
+      "phase": "warm",
+      "reason": "wrong_conditions",
+      "proposal": {
+        "value": "264 kB",
+        "conditions": "in six independent banks",
+        "locator": "PDF page 10; excerpt lines 4-4"
+      },
+      "diagnostics": {
+        "done": true,
+        "done_reason": "stop",
+        "content_chars": 87,
+        "thinking_chars": 1920
+      },
+      "review": "Source-supported architecture detail, not operating condition; strict annotation mismatch. No score override."
+    },
+    {
+      "model": "LiquidAI/lfm2.5-2.6b:q4_k_m",
+      "thinking": "off",
+      "run_id": "4a0356db2d82b0018fdd2162c24415e53e8fbb66dafbf72cbe501616d17c4e4b",
+      "correct": true,
+      "input_tokens": 629,
+      "output_tokens": 1104,
+      "elapsed_ms": 11961
+    },
+    {
+      "model": "LiquidAI/lfm2.5-2.6b:q4_k_m",
+      "thinking": "on",
+      "run_id": "0dc72dc72babaad8be45d3c4d63329a758064e566c43a21c90947ba486962e5e",
+      "correct": true,
+      "input_tokens": 629,
+      "output_tokens": 1104,
+      "elapsed_ms": 8713
+    }
+  ],
+  "limitations": [
+    "One case per configuration; all valid proposals, no provider failures in these attempts.",
+    "Same LFM output token count does not prove same response or thinking behavior.",
+    "Only Nemotron thinking-on phase and diagnostic counts supplied. Elapsed comparisons may include loading.",
+    "All configurations remain unqualified. Original strict scoring unchanged."
+  ]
+}

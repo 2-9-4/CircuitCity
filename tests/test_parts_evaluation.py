@@ -132,6 +132,7 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys, fa
     policy = RoutePolicy(min_cases=2)
     assessment = compare.assess(report,policy,corpus=tmp_path)
     assert assessment["correct"]==2 and assessment["complete"]
+    assert assessment["thinking_mode"] == "off"
     assert assessment["implementation_current"]
     assert not assessment["meets_screen_thresholds"] and not assessment["approved_for_routing"]
     evidence = BenchmarkEvidence.model_validate(assessment["evidence"])

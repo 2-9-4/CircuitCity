@@ -114,6 +114,8 @@ def assess(path, policy, *, corpus=ROOT):
                         "median_elapsed_ms":median(times) if times else None}
     return {"recipe":recipe.model_dump(mode="json"),"evidence":evidence.model_dump(mode="json"),
             "run_id":run_id,"measurement":config.get("measurement"),
+            "thinking_mode":(config["routing_contract"].get("runtime") or {}).get("thinking")
+                if recipe.profile.engine == "direct" else None,
             "complete":evidence.complete,"correct":evidence.correct,"cases":len(trials),
             "expected_cases":len(known),"incorrect_accepted":evidence.false_acceptances,
             "seconds_per_correct":total/1000/evidence.correct if total is not None and evidence.correct else None,
@@ -150,7 +152,8 @@ def main():
     args.out.write_text(json.dumps(payload,indent=2)+"\n")
     for a in assessments:
         p=a["recipe"]["profile"]
-        print(json.dumps({"engine":p["engine"],"model":p["model"],"correct":a["correct"],
+        print(json.dumps({"engine":p["engine"],"model":p["model"],"thinking_mode":a["thinking_mode"],
+            "correct":a["correct"],
             "cases":a["cases"],"incorrect_accepted":a["incorrect_accepted"],
             "seconds_per_correct":a["seconds_per_correct"],
             "complete":a["complete"],"meets_screen_thresholds":a["meets_screen_thresholds"],

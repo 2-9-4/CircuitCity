@@ -121,3 +121,21 @@ The operator's Ollama journal confirms LFM2.5 is 100% GPU at 8192 context, appro
 Direct Ollama accepts `--think off|on|default` (default remains off for existing callers). This sends false/true or omits the native API field, respectively. Actual thinking depends on the installed model and daemon; consult `/api/show` thinking metadata. No automatic fallback or retries. The setting is included in benchmark profile identity and recipe runtime fingerprint; register a matching trusted backend configuration when consuming a qualification. Pi reasoning policy remains unchanged in this patch. Diagnostic events include requested mode and reported character/token counts, never reasoning text. Output budget includes both thinking and answer tokens. The provider's aggregate token count is not a breakdown by type.
 
 The direct budget must satisfy input + output <= context (all positive). With 8192 context and 6144 input, max output is 2048. To test an 8192 output cap, choose e.g. 16384 context, 6144 input and 8192 output, but increased context may increase VRAM consumption. CLI now rejects invalid combinations before inference. Start with 2048 output, one case per model/mode; use the same output budget when comparing modes. Do not treat a truncated run as an extraction accuracy observation or promote a configuration without independently reviewed evidence. Thinking may improve rating-class discrimination but is not verification. 
+
+
+### Direct thinking probes — first case
+
+All four configurations generated a valid proposal on `rp2040-sram` at context 8192, input budget 6144, output budget 2048. Operator-pasted summaries, tested commit `11a6631`, see `benchmarks/results/direct-thinking-probes-summary.json`.
+
+| Model | Requested thinking | Strict correct | Input tokens | Output tokens | Elapsed ms |
+|---|---|---|---:|---:|---:|
+| Nemotron | off | yes | 650 | 25 | 4001 |
+| Nemotron | on | no | 652 | 527 | 3396 |
+| LFM | off | yes | 629 | 1104 | 11961 |
+| LFM | on | yes | 629 | 1104 | 8713 |
+
+The detailed Nemotron-on report shows correct 264 kB capacity and a source-supported six-bank architecture detail in conditions, while the fixture expects no applicable conditions. Strict wrong_conditions is retained; the additional true detail is not an electrical falsehood. This and the earlier package alias mismatch motivate an independently reviewed scoring/schema revision distinguishing descriptive metadata from required applicability constraints. No thresholds or ground truth changed. The LFM identical token counts are suggestive, not proof that think is ignored; compare diagnostic counts and actual decisions in the full reports. No cold/warm controlled comparison and no general accuracy inference from one case.
+
+Continue the same four run configurations, same workspace, without the --max-new-cases argument. The cached first trials are preserved; do not use --retry-no-proposal for first-attempt qualification. Comparator now labels requested thinking mode from the pinned runtime metadata without changing the evaluator or its fingerprints. The full suite is a development regression, not held-out qualification. Prioritize independent semantic validation and a held-out corpus over additional prompt revisions.
+
+Thinking-mode implementation CI passed Python 3.10, 3.12 and pinned Pi SDK: https://github.com/2-9-4/CircuitCity/actions/runs/49094716381 .
