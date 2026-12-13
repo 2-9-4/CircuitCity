@@ -11,7 +11,10 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import platform
 import subprocess
+
+import httpx
 from statistics import median
 from uuid import uuid4, uuid5, NAMESPACE_URL
 
@@ -24,10 +27,11 @@ from circuitcity.contracts.artifacts import Artifact, ArtifactRef, ArtifactSet
 from circuitcity.contracts.base import sha256
 from circuitcity.contracts.profiles import Capabilities, ExecutionProfile
 from circuitcity.contracts.tasks import Budget, TaskSpec, ToolGrant
+from circuitcity.contracts.routing import ExecutionRecipe, TaskFamily
 from circuitcity.parts.evaluation import load_cases, score
 from circuitcity.parts.extraction import (CHECK, OP, LineProposal, check_extraction,
                                           line_records, register_extraction, resolve_lines)
-from circuitcity.providers.ollama import OllamaBackend
+from circuitcity.providers.ollama import OllamaBackend, local_origin
 from circuitcity.workflow.scheduler import Scheduler
 
 ROOT = Path(__file__).resolve().parents[1] / "tests/fixtures/datasheets"
@@ -64,6 +68,51 @@ def print_case(row, *, cached=False):
     print(f"{row['id']}: {label}{detail} {tuple(row['reasons'])}{origin}", flush=True)
 
 
+def measurement_phase(endpoint, model, digest):
+    """Observe model residency, not a controlled cold-cache experiment."""
+    try:
+        with httpx.Client(trust_env=False, follow_redirects=False, timeout=2.0) as client:
+            response = client.get(local_origin(endpoint) + "/api/ps")
+            response.raise_for_status()
+            if len(response.content) > 1024 * 1024:
+                return "unknown"
+            models = response.json()["models"]
+            if not isinstance(models, list):
+                return "unknown"
+            return "warm" if any(isinstance(m, dict) and m.get("name", m.get("model")) == model
+                                 and m.get("digest") == digest for m in models) else "cold"
+    except (httpx.HTTPError, ValueError, TypeError, KeyError):
+        return "unknown"
+
+
+def recipe_for_eval(profile, budget, runtime, args):
+    # Hash source implementation as well as prompts/schemas/worker lock. The
+    # evaluator and trusted registration must use exactly the same contract.
+    root = Path(__file__).resolve().parents[1]
+    common = ["circuitcity/agents/runner.py", "circuitcity/providers/ollama.py",
+              "circuitcity/parts/extraction.py", "circuitcity/parts/evaluation.py",
+              "circuitcity/workflow/scheduler.py", "circuitcity/contracts/tasks.py",
+              "benchmarks/run_datasheet_eval.py"]
+    if profile.engine == "pi":
+        common += ["circuitcity/agents/pi_runner.py", "circuitcity/agents/isolation.py",
+                   "circuitcity/agents/process.py", "circuitcity/agents/netrelay.py",
+                   "circuitcity/tools/registry.py", "circuitcity/tools/mcp.py",
+                   "circuitcity/parts/pi_extraction.py"]
+    contract = {"implementation_sha256": {p: sha256((root / p).read_bytes()) for p in common},
+                "instruction": OP.instructions, "schema": OP.model.model_json_schema(),
+                "checker": CHECK.model_dump(mode="json"), "runtime": runtime,
+                "endpoint": local_origin(args.endpoint), "cloud_disabled": True,
+                "measurement_class": args.hardware_label, "machine": platform.machine()}
+    return ExecutionRecipe(
+        family=TaskFamily(operation=OP.operation, operation_version=OP.version,
+            payload_schema=OP.schema_name, payload_schema_version=OP.schema_version,
+            checks=(CHECK,), risk="medium"),
+        profile=profile, contract_digest=sha256(stable(contract)), budget=budget,
+        tools=TOOLS if profile.engine == "pi" else (), read_paths=("evidence/excerpt.json",),
+        write_paths=(OP.output_path,),
+        capabilities=("tool_calling",) if profile.engine == "pi" else ("structured_output",)), contract
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True, help="Persistent workspace, reuse on resume")
@@ -83,6 +132,8 @@ def main():
     parser.add_argument("--max-requests", type=int, default=12)
     parser.add_argument("--tool-calls", type=int, default=10)
     parser.add_argument("--seconds", type=int, default=120)
+    parser.add_argument("--hardware-label", default="unspecified", help="Operator-defined measurement class, e.g. GPU/driver/host configuration")
+    parser.add_argument("--measure-residency", action="store_true", help="Record whether the exact model was resident before each new case")
     parser.add_argument("--max-new-cases", type=int, help="Cap new inference attempts in this invocation; reuse cached results")
     parser.add_argument("--retry-no-proposal", action="store_true",
                         help="Explicitly retry terminal cases without proposals; retain original records")
@@ -138,6 +189,11 @@ def main():
                         for case, _, excerpt in cases]}
     if use_pi:
         config["pi_runtime"] = runtime
+    recipe, contract = recipe_for_eval(profile, budget, runtime, args)
+    config["routing_recipe"] = recipe.model_dump(mode="json")
+    config["routing_contract"] = contract
+    config["measurement"] = {"hardware_label": args.hardware_label,
+                             "observe_residency": args.measure_residency}
     run_id = hashlib.sha256(stable(config)).hexdigest()
     work = args.work.resolve() / run_id
     work.mkdir(parents=True, exist_ok=True)
@@ -204,6 +260,7 @@ def main():
             scheduler.revise(task)
             status = scheduler.status(task_id)
         result = None
+        phase = "unknown"
         diagnostics.clear()
         if status == "succeeded":
             result = scheduler.accepted(task_id)
@@ -212,6 +269,8 @@ def main():
             if claim is None or claim.spec.task_id != task_id:
                 raise RuntimeError("Unexpected claim in dedicated evaluation scheduler")
             new_cases += 1
+            if args.measure_residency:
+                phase = measurement_phase(args.endpoint, args.model, args.digest)
             result = asyncio.run(runner.run(claim))
             status = scheduler.complete(result)
         # Failed or interrupted attempts are not automatically retried; preserve state.
@@ -231,7 +290,7 @@ def main():
             from circuitcity.parts.evaluation import Score
             judged = Score(False, bool(decision.found), False, ("invalid_source_lines",))
         row = {"id": case.id, "document": case.document, "page": case.page,
-               "status": status, "expected_found": case.expected_found,
+               "status": status, "expected_found": case.expected_found, "phase": phase,
                "proposal": proposal.model_dump(mode="json") if proposal is not None else None,
                "decision": decision.model_dump(mode="json") if decision is not None else None,
                "usage": result.provenance.usage.model_dump(mode="json") if result is not None else None,
@@ -290,7 +349,8 @@ def main():
                                "median": median(vals) if vals else None}
                          for key in ("input_tokens", "output_tokens", "elapsed_ms", "tool_calls")
                          for vals in [[u[key] for u in usages if u[key] is not None]]},
-               "qualification": "benchmark_only_not_production_qualified"}
+               "qualification": "benchmark_only_not_production_qualified",
+               "contains_explicit_retries": any((work / "history").glob("*.json"))}
     atomic_json(work / "report.json", {"summary": summary, "cases": rows})
     print(json.dumps(summary, indent=2))
     print(work / "report.json")

@@ -121,10 +121,13 @@ class BenchmarkEvidence(Record):
         return sum(t.status == "succeeded" and not t.correct for t in self.trials)
 
     def total(self, field: str) -> int | None:
-        values = [getattr(t.usage, field) if t.usage is not None else None for t in self.trials]
-        if not all(type(v) is int for v in values):
-            return None
-        return sum(v for v in values if type(v) is int)
+        total = 0
+        for trial in self.trials:
+            value: object = getattr(trial.usage, field) if trial.usage is not None else None
+            if type(value) is not int:
+                return None
+            total += value
+        return total
 
 
 class Qualification(Record):

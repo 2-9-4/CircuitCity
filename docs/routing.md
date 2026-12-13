@@ -1,0 +1,57 @@
+# Qualified execution-profile routing (#7)
+
+CircuitCity's Python host selects an exact execution recipe; Pi is the default multi-turn runtime, not a universal replacement for SQL, classical code or direct inference. Model output never selects its own profile, scope, permissions, qualification or acceptance.
+
+## Identity and qualification
+
+`ExecutionRecipe` binds operation/version, payload schema/version, mandatory checker versions, risk, exact `ExecutionProfile` (including model and daemon revisions), per-attempt budget, allowed tool names and exact read/write paths, semantic capabilities and session mode. Its implementation fingerprint must bind the actual prompt, code, tool schemas/implementations, settings, worker/lockfile and measurement environment. A trusted application registers the matching runner. Never reuse a qualification after changing the recipe, installed model or runtime. `BenchmarkEvidence` identifies the suite, expected distinct cases, observed independent outcomes, complete usage telemetry, original report hash and whether evidence is a fixture or task-family benchmark.
+
+`Qualification` is an explicit trusted reviewer record over that evidence; do not accept a model's own evaluation or turn a benchmark screen into production approval automatically. `RoutePolicy` defaults to at least ten complete distinct cases, 90% correct overall and each present positive/negative class, **zero incorrectly accepted cases**, known usage, zero remote spend, all measured budgets respected. Failed cases count in the denominator and elapsed cost. No profile is automatically promoted from #6/#43's smoke tests or #44's native tool benchmark. These thresholds are a starting screening policy, not a statistical safety guarantee. Use stronger task-family-specific tests, including risk-appropriate negative cases and independent engineering checks, before trusted approval.
+
+## Selection and dispatch
+
+Register `Registration(recipe, runner, qualification)` with `Router(scheduler, registrations)`. Deterministic T0 operations require an explicitly registered trusted algorithm; never select a model for a T0 task. For other tasks, use a host-authored semantic `TaskSpec` as the total authority/resource envelope: its grant lists the permitted paths and maximum set of tools, preferred tier is the minimum permitted tier, required capabilities describe the semantic requirement (not a preference for a transport), and its budget and retry limits bound the entire route. Register a direct recipe with no tools and structured-output capability or Pi recipe with its exact broker tools. The router never expands read/write scope, capabilities, network, approval, dependencies, or paid/account permissions.
+
+```python
+plan = router.plan(task, policy)
+outcome = await router.execute(plan)
+# After restart, rebuild the same trusted registrations, then:
+plan = router.load(task.task_id)
+outcome = await router.execute(plan)
+```
+
+Sort first by permitted tier (T1 direct before T2/T3 Pi), then by measured total elapsed milliseconds per correct result including failures. Deterministic tie breaker: recipe digest. Reserve the sum of all selected attempt budgets up front, including wall time, input/output tokens and tool calls. Explicit override selects one qualified permitted profile, never silently falls back. A model may be unavailable or unqualified; return NO_QUALIFIED_ROUTE rather than pull or send anything to the cloud. Remote/native-account and metered routes remain disabled regardless of model scores. The request's existing preferred_profile_id is an explicit override.
+
+A route is durably registered with the logical task in the project's SQLite database (migration 4). Routed tasks are excluded from ordinary scheduler claims. Each claim must name the exact registered plan and task, and the scheduler checks the selected profile on result completion. A bounded quality failure (invalid structured payload, incomplete/truncated generation, missing submission) or independently recorded violations can move to the next prequalified recipe with a fresh attempt/grant. Independent repair consumes the original repair allowance. No automatic fallback on unavailable provider, unknown accounting, denied access, stale inputs, timeouts, cancellation, approval wait or checker execution failure. Retry never calls revise() and never resets counters; a stale route requires a new logical task and explicit re-planning. Scheduler checks and human approval remain authoritative. A crashed attempt expires under existing leases; an unreported failure cannot justify quality escalation. Caps reserve worst-case attempted usage, not just successful token counts; wall reservation excludes queue time and external setup.
+
+An exact accepted logical task is idempotently reusable. For a new equivalent task, `router.cached(plan)` explicitly returns the original accepted result only if inputs, dependencies and accepted outputs are current and there is no human approval requirement. The content key includes project, exact inputs, schema/checks, grant, prompt/tool/runtime/profile hashes, policy and qualification digests. It excludes task UUID, but never clones an acceptance to a different task UUID: the caller must explicitly depend on the returned original task. Changing a recipe or withdrawing its qualification invalidates lookup. No cross-task cache for resumed sessions.
+
+For persistent agents, qualify a separate `mode="resumed"` recipe with representative context and history growth, then explicitly select an existing session and its generation:
+
+```python
+plan = router.plan(task, policy, mode="resumed", override=profile.profile_id)
+outcome = await router.execute_session(plan, store, session_id, generation)
+```
+
+SessionStore (#43) validates exact scope, leases and commits the accepted checkpoint. No automatic escalation or cache of opaque history. To change scope/model, use reviewed DesignHandoff into a fresh authorized session. Bounded rotation is implemented; #49 covers safe native compaction and longer-session qualification. Session or runner preflight errors may leave a claimed task for explicit cancellation/recovery; no automatic hidden retry.
+
+## Real model comparison
+
+Reuse #9's pinned 17-case manufacturer-datasheet corpus and independent scoring, including conditional facts and absent/wrong-part cases. The evaluator now records the exact routing recipe and source/runtime fingerprint. Old exploratory runs lack that fingerprint and cannot be promoted. Use matching installed versions on one machine; label the measurement configuration, and optionally record pre-attempt model residency (warm/cold proxy, not a controlled cache experiment).
+
+```sh
+WORK="$HOME/.local/share/circuitcity/route-evals"
+MODEL=nemotron-3.5-bolt:e4b
+VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | python -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | python -c 'import json,sys; print(next(m["digest"] for m in json.load(sys.stdin)["models"] if m["name"]==sys.argv[1]))' "$MODEL")
+for ENGINE in direct pi; do
+    python benchmarks/run_datasheet_eval.py --engine "$ENGINE" --work "$WORK" \
+        --model "$MODEL" --digest "$DIGEST" --version "$VERSION" \
+        --hardware-label local-gpu --measure-residency --confirm-cloud-disabled
+done
+python benchmarks/compare_routes.py "$WORK"/*/report.json --out "$WORK/comparison.json"
+```
+
+A nonzero evaluator exit means not all cases passed; the report is still useful. The comparison independently reconstructs source lines and recomputes correctness, verifies config identity and exact recipe/corpus, includes **every** incorrectly accepted case (even incorrect abstentions), unknown usage and incomplete suites, and prints seconds per correct task. It refuses legacy/mismatched reports. Explicit no-proposal retries remain exploratory and do not qualify. Comparison output is not a registration or automatic approval. A trusted reviewer may create Qualification only after inspecting the actual evidence, validating the deployment implementation fingerprint and scope, and approving the task family. If no candidate passes, improve the operation/checker or test another profile; do not lower gates silently. A full comparison using the actual installed models is still pending. Mock routing and SDK fixture tests demonstrate orchestration, not production extraction qualification.
+
+Existing exact Pi smoke and resumed smoke reports remain in benchmarks/results, both fixture-only. LFM2.5 can be screened using the same commands after replacing MODEL and recalculating DIGEST. No supplier fetches, model downloads or paid API use.
