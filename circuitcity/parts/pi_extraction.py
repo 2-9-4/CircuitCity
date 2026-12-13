@@ -9,15 +9,21 @@ from circuitcity.tools.registry import Registry, ToolContext, ToolError
 
 TOOLS = ("read_datasheet_v1", "submit_result_v1")
 INSTRUCTION = (OP.instructions + "\n"
-    "Call read_datasheet_v1 with empty arguments to read the assigned source and question. "
+    'Call read_datasheet_v1 with {"source":"assigned"} to read the assigned source and question. '
     "Then call submit_result_v1 directly with value, first_line, last_line and conditions. "
     "Use the tool even when the answer is absent (empty value, zero lines, empty conditions). "
+    "Before submitting a positive value, inspect the supporting line for qualifiers such as voltage, "
+    "temperature, interface, package variant, external component placement or connections. "
+    "Copy relevant qualifiers into conditions; an empty conditions field is only for an unqualified fact. "
+    'Example: [2] Maximum current 40 mA at 85 C. For maximum current, submit '
+    '{"value":"40 mA","first_line":2,"last_line":2,"conditions":"at 85 C"}. '
     "The host constructs and seals the proposal; do not copy artifact IDs, hashes or schema metadata. "
     "Do not answer in prose. Stop after successful submission. Submission never approves a fact.")
 
 
 class SourceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+    source: str
 
 
 class SourceResult(Record):
@@ -37,6 +43,8 @@ def source_bytes(ctx: ToolContext) -> bytes:
 
 
 def read_source(ctx: ToolContext, args: SourceRequest) -> SourceResult:
+    if args.source != "assigned":
+        raise ToolError("READ_DENIED")
     return SourceResult(text=render_source([{"text": source_bytes(ctx).decode("utf-8")}]))
 
 
@@ -53,7 +61,7 @@ def submit_fact(ctx: ToolContext, args: LineProposal) -> SubmitResult:
 
 def datasheet_registry() -> Registry:
     registry = Registry()
-    registry.register(TOOLS[0], "Read the assigned numbered datasheet excerpt and question; no arguments.",
+    registry.register(TOOLS[0], "Read the assigned numbered datasheet excerpt and question; source must be assigned.",
                       SourceRequest, SourceResult, read_source)
     registry.register(TOOLS[1], "Submit the answer value, source line numbers and conditions; "
                       "empty value and zero lines for an absent answer.",

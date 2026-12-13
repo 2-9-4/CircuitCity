@@ -52,6 +52,7 @@ GLOBAL_FAILURES = frozenset({
     "UNKNOWN_USAGE", "INVALID_USAGE", "PI_VERSION_MISMATCH", "PI_MODEL_UNAVAILABLE",
     "PI_TOOL_SET_MISMATCH", "PI_WORKER_RUNTIME_NOT_MOUNTED", "UNSAFE_RUNTIME_MOUNT",
     "CONFIG_OR_LAUNCH_FAILED", "PROFILE_OR_BUDGET_NOT_ALLOWED", "ISOLATION_UNAVAILABLE",
+    "OLLAMA_UPSTREAM_HTTP_ERROR", "OLLAMA_PREFLIGHT_FAILED", "NONLOCAL_MODEL",
 })
 
 
@@ -82,9 +83,12 @@ def main():
     parser.add_argument("--max-requests", type=int, default=12)
     parser.add_argument("--tool-calls", type=int, default=10)
     parser.add_argument("--seconds", type=int, default=120)
+    parser.add_argument("--max-new-cases", type=int, help="Cap new inference attempts in this invocation; reuse cached results")
     parser.add_argument("--retry-no-proposal", action="store_true",
                         help="Explicitly retry terminal cases without proposals; retain original records")
     args = parser.parse_args()
+    if args.max_new_cases is not None and args.max_new_cases < 1:
+        parser.error("--max-new-cases must be positive")
 
     use_pi = args.engine == "pi"
     if args.input_tokens is None:
@@ -158,6 +162,7 @@ def main():
     project = uuid5(NAMESPACE_URL, str(work))
     rows = []
     stop_code = None
+    new_cases = 0
     for case, manufacturer, excerpt in cases:
         path = work / (case.id + ".json")
         previous = json.loads(path.read_text()) if path.exists() else None
@@ -168,7 +173,7 @@ def main():
             rows.append(previous)
             print_case(previous, cached=True)
             continue
-        if stop_code is not None:
+        if stop_code is not None or (args.max_new_cases is not None and new_cases >= args.max_new_cases):
             # Reuse all other cached results, but do not issue further requests.
             if previous is not None:
                 rows.append(previous)
@@ -206,6 +211,7 @@ def main():
             claim = scheduler.claim()
             if claim is None or claim.spec.task_id != task_id:
                 raise RuntimeError("Unexpected claim in dedicated evaluation scheduler")
+            new_cases += 1
             result = asyncio.run(runner.run(claim))
             status = scheduler.complete(result)
         # Failed or interrupted attempts are not automatically retried; preserve state.
@@ -240,6 +246,10 @@ def main():
             atomic_json(path, row)
         rows.append(row)
         print_case(row)
+        if row["failure_code"] == "OLLAMA_UPSTREAM_HTTP_ERROR":
+            for event in diagnostics:
+                if event.get("code") == "OLLAMA_UPSTREAM_HTTP_ERROR":
+                    print(f"  Ollama HTTP status: {event.get('http_status')}", flush=True)
         if (row["failure_code"] in GLOBAL_FAILURES
                 or (row["failure_code"] or "").startswith("OLLAMA_HTTP_ERROR_")):
             stop_code = row["failure_code"]
@@ -258,7 +268,7 @@ def main():
                "proposal_accuracy": sum(r["correct"] for r in valid) / len(valid) if valid else None,
                "failure_codes": dict(Counter(r["failure_code"] for r in rows if r["failure_code"])),
                "stop_code": stop_code,
-               "complete": len(rows) == len(cases),
+               "complete": len(rows) == len(cases), "new_attempts": new_cases,
                "false_assertions": sum(r["false_assertion"] for r in rows),
                "false_acceptances": sum(r["false_acceptance"] for r in rows),
                "scheduler_accepted": sum(r["status"] == "succeeded" for r in rows),

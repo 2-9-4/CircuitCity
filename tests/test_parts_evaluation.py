@@ -52,7 +52,8 @@ def test_pinned_ground_truth():
         assert excerpt and case.sha256 and case.review
 
 
-def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("failure_code", ["OLLAMA_HTTP_ERROR_CHAT_500", "OLLAMA_UPSTREAM_HTTP_ERROR"])
+def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys, failure_code):
     import importlib.util
     import json
     from pathlib import Path
@@ -84,7 +85,7 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
             assert "Question:" in request.user
             assert 'Document part: "ABC"' in request.user
             if fail[0]:
-                raise BackendError("OLLAMA_HTTP_ERROR_CHAT_500")
+                raise BackendError(failure_code)
             return ChatResponse(json.dumps({"value": "5 V", "conditions": "25 C",
                                             "first_line": 2, "last_line": 2}),
                                 Usage(input_tokens=100, output_tokens=20,
@@ -96,16 +97,20 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", args)
     assert module.main() == 1
     assert len(calls) == 1
-    assert "OLLAMA_HTTP_ERROR" in capsys.readouterr().out
+    assert failure_code in capsys.readouterr().out
     report = next(tmp_path.glob("*/report.json"))
     summary = json.loads(report.read_text())["summary"]
     assert summary["valid_proposals"] == 0
     assert summary["proposal_accuracy"] is None
-    assert summary["failure_codes"] == {"OLLAMA_HTTP_ERROR_CHAT_500": 1}
+    assert summary["failure_codes"] == {failure_code: 1}
     assert summary["complete"] is False
 
     fail[0] = False
-    monkeypatch.setattr(sys, "argv", args + ["--retry-no-proposal"])
+    monkeypatch.setattr(sys, "argv", args + ["--retry-no-proposal", "--max-new-cases", "1"])
+    assert module.main() == 1
+    assert len(calls) == 2
+    assert json.loads(report.read_text())["summary"]["new_attempts"] == 1
+    monkeypatch.setattr(sys, "argv", args)
     assert module.main() == 0
     assert len(calls) == 3
     assert len(list(report.parent.glob("history/*.json"))) == 1

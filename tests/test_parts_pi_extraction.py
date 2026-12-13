@@ -42,16 +42,21 @@ def test_pi_datasheet_broker(tmp_path, line, valid):
                         scratch_write_files=(OP.output_path,), network="loopback"),
         preferred_profile_id=profile.profile_id, risk="medium", preferred_tier="T2",
         required_capabilities=("tool_calling",),
-        budget=Budget(wall_seconds=30, tool_calls=6, input_tokens=60000,
+        budget=Budget(wall_seconds=30, tool_calls=8, input_tokens=60000,
                       output_tokens=4096, context_tokens=8192),
         checks=(CHECK,), payload_schema=OP.schema_name, payload_schema_version=OP.schema_version)
     scheduler.enqueue(task)
     claim = scheduler.claim()
     broker = Broker(scheduler, datasheet_registry())
     token = broker.open(claim.attempt_id)
-    assert {tool["name"] for tool in broker.list(token)} == set(TOOLS)
+    listing = broker.list(token)
+    assert {tool["name"] for tool in listing} == set(TOOLS)
+    read_schema = next(tool["inputSchema"] for tool in listing if tool["name"] == TOOLS[0])
+    assert read_schema["required"] == ["source"]
+    assert read_schema["properties"]["source"]["type"] == "string"
     assert not broker.call(token, TOOLS[0], {"path": "other.txt"})["ok"]
-    read = broker.call(token, TOOLS[0], {})
+    assert not broker.call(token, TOOLS[0], {"source": "other"})["ok"]
+    read = broker.call(token, TOOLS[0], {"source": "assigned"})
     assert read["ok"] and "[2]  Vmax 12 V at 25 C" in read["result"]["text"]
     sealed = broker.call(token, TOOLS[1], {"value": "12 V", "conditions": "25 C",
                                          "first_line": line, "last_line": line})

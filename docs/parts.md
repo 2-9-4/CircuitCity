@@ -372,3 +372,20 @@ includes stable error codes and digests, not raw request bodies. The summary
 reports value+evidence correct and conditions-only mismatches separately
 without weakening strict scoring. Actual condition outputs need inspection
 before changing the reference allowlists.
+
+
+### Two-call compatibility regression and bounded smoke
+
+Operator run 227b98dc... failed all 17 cases with OLLAMA_UPSTREAM_HTTP_ERROR
+before tool execution. The new argument-free read schema was the primary
+suspect, not a confirmed root cause. Restore a nonempty required string
+argument (source=assigned), without making the model copy artifact IDs.
+Pi upstream HTTP errors now stop the run, and the benchmark prints the
+redacted upstream HTTP status from gateway diagnostics. Use
+`--max-new-cases 1` for a canary; omit it to resume the same run, reusing
+completed cases. This limit is not part of the run identity.
+The operator's earlier conditions outputs were all "not stated" despite
+explicit qualifiers in the cited lines, so add a conditional positive
+example to the Pi instruction without modifying reference answers.
+No new supplier or manufacturer traffic. Actual daemon compatibility
+remains to be tested on the operator's machine.
