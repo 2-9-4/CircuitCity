@@ -44,4 +44,20 @@ Record per-field and per-task outcomes, page/section retrieval recall, source re
 
 Temporary runs: `WORK=$(mktemp -d /tmp/circuitcity-document-eval.XXXXXXXX)`. Reuse the printed path to resume; no disposable runs under ~/.local. Persistent knowledge and intentionally durable sessions are separate.
 
-Current status: questionnaire draft and revised specification only. Full-document runner, typed member schema, independent gold key and tests are not yet implemented.
+Current status: executable direct baseline below; Pi document tools, exact per-question member schema and independent gold key remain pending.
+
+
+## Run the direct full-document development baseline
+
+`benchmarks/run_document_eval.py` opens the locked PDF, extracts all 615 pages via the existing Poppler adapter and builds a temporary FTS5 passage index from every page. It derives searches only from questionnaire text, packs ranked spans in round-robin field order and uses fixed host batches (default three fields, within each category). No gold locations, key, external document, network lookup, model tool calls or task creation. This first baseline uses a shared strict atomic-claim schema, exact required field IDs and host reconstruction of cited page/line spans; per-field member types and independent semantic scoring are not implemented yet. It calls the existing pinned local Ollama adapter directly for development, not the scheduler or qualified router. Actual token counts are checked after generation; evidence bytes are a retrieval cap, not a tokenizer-based preflight. Report structural validity is not correctness. No qualification records are produced.
+
+```bash
+WORK=$(mktemp -d /tmp/circuitcity-document-eval.XXXXXXXX)
+MODEL=nemotron-3.5-bolt:e4b
+VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | python -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | python -c 'import json,sys; print(next(m["digest"] for m in json.load(sys.stdin)["models"] if m["name"]==sys.argv[1]))' "$MODEL")
+python benchmarks/run_document_eval.py --work "$WORK" --model "$MODEL" --digest "$DIGEST" \
+  --version "$VERSION" --think on --confirm-cloud-disabled
+```
+
+Send the report.json printed at startup/end. Reuse the same workspace and exact options to continue; finished/failed batches remain cached, no automatic retries. The 16k context, 12k input, 4k output and 24k evidence-byte limits are starting settings; actual GPU residency and output completeness need measurement. Use --max-new-batches 1 for a small diagnostic if desired. The entire PDF is searchable, not pasted wholesale into each inference; direct receives only retrieved spans. Pi navigation is a subsequent controlled baseline against the same questionnaire. The report includes search terms, ranked/retrieved spans, reconstructed quotations, field statuses, usage and sanitized failures, without hidden reasoning. Review against the original PDF before grading.
