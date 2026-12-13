@@ -149,3 +149,30 @@ First inspect the one-batch smoke (partial run exits nonzero). Continue either r
 The optional `--submission-wire json-string` changes only the submit tool transport to a single string containing the exact original questionnaire JSON. The full Pydantic schema is supplied in the prompt; strict parsing (including duplicate-key rejection) happens before staging. Navigation, grants, evidence checking and output schema are unchanged. The original nested transport remains default. This is an A/B diagnostic, not automatic JSON repair and not a confirmed provider fix. The string transport also changes prompt/schema tokenization, so it is not a perfect one-variable inference comparison.
 
 Use `--batch-id identity-2` to reproduce the package batch without replaying other tasks. Select a new /tmp workspace for each explicit rerun; completed failures are cached. A successful explicitly selected batch exits zero without claiming the whole questionnaire is complete. Batch selection does not affect the configuration fingerprint, allowing a later full run in that workspace. Never combine reports with different submission transports as one baseline.
+
+
+### V4 actual context allocation guard
+
+The December 13 local A/B showed the Pi declaration (16,384) was not the actual
+Ollama allocation (4,096). Nested submission hit a 4,061-token input, generated
+35 tokens, truncated, and raised a tool parser HTTP 500. The string wrapper
+failed immediately with HTTP 400 classified as context. Neither establishes a
+model quality failure. Keep the original nested wire for the first retest.
+
+Configure the existing Ollama daemon to allocate 16,384 tokens (for systemd,
+set OLLAMA_CONTEXT_LENGTH=16384 in its service override and restart).
+Do not silently change service configuration or clone/alter a pinned model.
+The OpenAI-compatible endpoint has no native context-size request setting.
+Warm the exact model with a small local OpenAI-compatible request before the
+run, e.g. use curl with model, messages, max_tokens:8 and reasoning_effort:none.
+Check ollama ps / GET /api/ps. V4 requires the loaded model digest and reported
+context_length to match --context exactly before each request and checks again
+after a successful provider response. An unloaded model is a separate explicit
+failure; warm it again if it expires. The guard is optional in the shared gateway
+and enabled for V4 local only. It does not automatically resize context,
+guarantee the provider never truncates input internally, or prevent a concurrent
+external client from changing the daemon between observations. Usage at or above
+the declared context is rejected after generation; failed attempts remain in
+their report. Use fresh /tmp workspaces and --batch-id identity-2 for retesting.
+See https://docs.ollama.com/context-length and
+https://docs.ollama.com/api/openai-compatibility#setting-the-local-context-size.

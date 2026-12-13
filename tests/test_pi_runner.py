@@ -397,3 +397,53 @@ def test_upstream_error_diagnostics_distinguish_proxy_status(tmp_path, monkeypat
     rejection = next(e for e in events if e["code"] == "GATEWAY_REJECTED")
     assert rejection["http_status"] == 400 and rejection["upstream_http_status"] == 500
     assert "private source text" not in json.dumps(events)
+
+
+@pytest.mark.parametrize("actual,expected_failure",[
+    (4096,"OLLAMA_CONTEXT_MISMATCH"), (None,"OLLAMA_CONTEXT_UNVERIFIED"),
+    ("unloaded","OLLAMA_MODEL_NOT_LOADED"), (8192,None)])
+def test_gateway_required_context(tmp_path,monkeypatch,actual,expected_failure):
+    monkeypatch.setattr("circuitcity.agents.isolation.verify_local",lambda *a:None)
+    calls=[]
+    events=[]
+    def upstream(req):
+        calls.append(req.url.path)
+        if req.url.path=="/api/ps":
+            models=[] if actual=="unloaded" else [{"name":MODEL,"model":MODEL,"digest":"a"*64,
+                                                    "context_length":actual}]
+            return httpx.Response(200,json={"models":models})
+        return httpx.Response(200,json={"usage":{"prompt_tokens":10,"completion_tokens":20}})
+    sock=tmp_path/"gateway.sock"
+    with local_gateway(sock,profile(),"http://127.0.0.1:11434",grants=TOOLS,
+                       input_limit=100,output_limit=70,per_turn=50,max_requests=3,
+                       deadline=time.time()+10,transport=httpx.MockTransport(upstream),
+                       required_context=8192,diagnostic=events.append) as usage:
+        with httpx.Client(transport=httpx.HTTPTransport(uds=str(sock))) as c:
+            response=c.post("http://localhost/v1/chat/completions",json=body()|{"stream":False})
+        assert usage.failure==expected_failure
+        if expected_failure:
+            assert response.status_code==400
+            assert calls==["/api/ps"]
+            assert usage.requests==0
+        else:
+            assert response.status_code==200
+            assert calls==["/api/ps","/v1/chat/completions","/api/ps"]
+            assert usage.requests==usage.completed==1
+            assert [e["actual_context"] for e in events if e["code"]=="OLLAMA_CONTEXT_OBSERVED"]==[8192,8192]
+
+
+def test_gateway_context_exhaustion_rejects_result(tmp_path,monkeypatch):
+    monkeypatch.setattr("circuitcity.agents.isolation.verify_local",lambda *a:None)
+    def upstream(req):
+        if req.url.path=="/api/ps":
+            return httpx.Response(200,json={"models":[{"name":MODEL,"digest":"a"*64,"context_length":8192}]})
+        return httpx.Response(200,json={"usage":{"prompt_tokens":8172,"completion_tokens":20}})
+    sock=tmp_path/"gateway.sock"
+    with local_gateway(sock,profile(),"http://127.0.0.1:11434",grants=TOOLS,
+                       input_limit=10000,output_limit=70,per_turn=50,max_requests=3,
+                       deadline=time.time()+10,transport=httpx.MockTransport(upstream),
+                       required_context=8192) as usage:
+        with httpx.Client(transport=httpx.HTTPTransport(uds=str(sock))) as c:
+            c.post("http://localhost/v1/chat/completions",json=body()|{"stream":False})
+        assert usage.failure=="OLLAMA_CONTEXT_EXHAUSTED"
+        assert usage.requests==usage.completed==1

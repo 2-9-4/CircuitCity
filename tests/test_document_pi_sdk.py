@@ -42,6 +42,9 @@ def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire):
         name,payload=payloads[-1]
         payloads[-1]=(name,{"json_text":json.dumps(payload)})
     def respond(req):
+        if req.url.path=="/api/ps":
+            return httpx.Response(200,json={"models":[{"name":"fixture:4b","model":"fixture:4b",
+                "digest":"a"*64,"context_length":8192}]})
         body=json.loads(req.content)
         assert body["model"]=="fixture:4b"
         assert {t["function"]["name"] for t in body["tools"]}==set(nav.TOOLS)

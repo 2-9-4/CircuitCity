@@ -106,7 +106,7 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
                 gateway=stack.enter_context(local_gateway(control/"ollama.sock",profile,conf.endpoint,
                     grants=nav.TOOLS,input_limit=args.input_tokens,output_limit=args.output_tokens,
                     per_turn=args.per_turn,max_requests=args.max_requests,deadline=claim.deadline,
-                    diagnostic=events.append))
+                    diagnostic=events.append,required_context=args.context))
                 wrapped=iso.wrap(launch,control,socket,profile)
             else:
                 # The only network route is the same isolated loopback relay
@@ -330,7 +330,9 @@ def main():
             if row.get("failure_code") in {"PI_MODEL_UNAVAILABLE","OLLAMA_PREFLIGHT_FAILED","LOCAL_MODEL_NOT_INSTALLED",
                  "MODEL_REVISION_CHANGED","PI_SDK_ERROR","PI_REMOTE_WORKER_FAILED","ISOLATION_NAMESPACE_OR_PERMISSION",
                  "PI_DEPENDENCY_MISSING","ISOLATION_UNAVAILABLE","CONFIG_OR_RESPONSE_INVALID",
-                 "OLLAMA_UPSTREAM_HTTP_ERROR","GATEWAY_IO_OR_INVALID_RESPONSE"}:
+                 "OLLAMA_UPSTREAM_HTTP_ERROR","GATEWAY_IO_OR_INVALID_RESPONSE",
+                 "OLLAMA_MODEL_NOT_LOADED","OLLAMA_CONTEXT_MISMATCH","OLLAMA_CONTEXT_UNVERIFIED",
+                 "OLLAMA_CONTEXT_EXHAUSTED"}:
                 break
     finally:
         doc.close()
