@@ -103,6 +103,9 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
             launch=build_launch(conf,control,socket,token,args.model,args.context,args.per_turn,
                                 prompt,nav.TOOLS)
             if profile:
+                cfg=json.loads(launch.prompt)
+                cfg["benchmarkTrace"]=True
+                launch=replace(launch,prompt=json.dumps(cfg).encode())
                 gateway=stack.enter_context(local_gateway(control/"ollama.sock",profile,conf.endpoint,
                     grants=nav.TOOLS,input_limit=args.input_tokens,output_limit=args.output_tokens,
                     per_turn=args.per_turn,max_requests=args.max_requests,deadline=claim.deadline,
@@ -127,8 +130,12 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
             out=asyncio.run(execute(wrapped,max(0,claim.deadline-time.time()),None,
                         lambda:broker.revoke(claim.attempt_id),diagnostic=events.append))
             if profile:
+                obj=json.loads(out)
+                result["pi_tool_trace"]=obj.get("toolTrace",[])
                 if gateway.failure:
                     raise AgentError(gateway.failure)
+                if obj.get("code")=="PI_NO_PROGRESS":
+                    raise AgentError("PI_NO_PROGRESS")
                 parse_worker(out)
                 if gateway.requests==0 or gateway.requests!=gateway.completed:
                     raise AgentError("UNKNOWN_USAGE")

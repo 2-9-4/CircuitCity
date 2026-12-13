@@ -89,6 +89,7 @@ def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire):
         assert result["answers"][0]["members"]["implemented_channel_count"]["value"]==12
         assert result["usage"]["requests"]==3
         assert len(calls)==3
+        assert [t["calls"][0]["name"] for t in result["pi_tool_trace"]]==[p[0] for p in payloads]
         assert [x["tool"] for x in result["navigation"]]==["get_section_v1","read_section_v1"]
     finally:
         doc.close()

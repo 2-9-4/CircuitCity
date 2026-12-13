@@ -15,6 +15,12 @@ const cfg = JSON.parse(readFileSync(0, "utf8"));
 const remote = cfg.benchmarkProvider === "openai-codex";
 const metering = { requests: 0, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, complete: true };
 let budgetExceeded = false;
+// Opt-in public document experiment, no raw arguments, answers or error bodies.
+const trace = [];
+let brokerAttempts = 0, brokerSuccesses = 0, previousSuccesses = 0;
+let previousHadCalls = false, stalled = 0, noProgress = false;
+const traceResult = () => cfg.benchmarkTrace ? { toolTrace: trace } : {};
+
 const token = process.env.CIRCUITCITY_MCP_TOKEN;
 const socketPath = process.env.CIRCUITCITY_MCP_SOCKET;
 delete process.env.CIRCUITCITY_MCP_TOKEN;
@@ -82,8 +88,12 @@ try {
     parameters: inlineSchema(t.inputSchema),
     async execute(_id, args) {
       if (remote && budgetExceeded) throw new Error("PI_BUDGET_EXCEEDED");
+      if (noProgress) throw new Error("PI_NO_PROGRESS");
+      brokerAttempts++;
       const result = await broker("call", { name: t.name, arguments: args });
-      const terminate = t.name === "submit_result_v1" && result.ok === true;
+      if (result.ok) brokerSuccesses++;
+      const terminate = (t.name === "submit_result_v1" ||
+        (cfg.benchmarkTrace && t.name === "finish_reading_v1")) && result.ok === true;
       if (terminate) sealed = true;
       return { content: [{ type: "text", text: JSON.stringify(result) }], details: {}, isError: !result.ok, terminate };
     }
@@ -138,6 +148,29 @@ try {
   let truncated = false;
   session.subscribe(event => {
     if (event.type === "message_end" && event.message.role === "assistant") {
+      if (cfg.benchmarkTrace) {
+        const calls = (event.message.content ?? []).filter(x => x.type === "toolCall");
+        if (previousHadCalls) stalled = brokerSuccesses === previousSuccesses ? stalled + 1 : 0;
+        previousSuccesses = brokerSuccesses;
+        previousHadCalls = calls.length > 0;
+        if (trace.length < 40) trace.push({
+          turn: trace.length + 1, brokerAttempts, brokerSuccesses, stalled,
+          stopReason: ["stop","toolUse","length","error","aborted"].includes(event.message.stopReason) ? event.message.stopReason : "other",
+          calls: calls.slice(0,16).map(c => {
+            const tool = listing.result.find(t => t.name === c.name);
+            const props = tool?.inputSchema?.properties ?? {};
+            const object = !!c.arguments && typeof c.arguments === "object" && !Array.isArray(c.arguments);
+            const keys = object ? Object.keys(c.arguments) : [];
+            return { name: tool ? tool.name : "unknown", argumentObject: object,
+              missingRequired: (tool?.inputSchema?.required ?? []).filter(k => !keys.includes(k)),
+              unknownKeyCount: keys.filter(k => !Object.hasOwn(props,k)).length };
+          })
+        });
+        if (stalled >= 3 && calls.length) {
+          noProgress = true;
+          void session.abort().catch(() => {});
+        }
+      }
       if (remote) {
         const u = event.message.usage;
         metering.requests++;
@@ -160,6 +193,7 @@ try {
     }
   });
   await session.prompt(cfg.prompt);
+  if (noProgress) throw new Error("PI_NO_PROGRESS");
   if (remote && budgetExceeded) throw new Error("PI_BUDGET_EXCEEDED");
   if (inferenceFailed && !sealed) throw new Error(truncated ? "PI_GENERATION_TRUNCATED" : "PI_INFERENCE_FAILED");
   if (cfg.persistent && sealed) {
@@ -168,10 +202,10 @@ try {
     writeFileSync(join(cfg.session_dir, "session-output.jsonl"), readFileSync(file), { mode: 0o600 });
   }
   // The trusted host verifies the actual sealed artifact, not this boolean.
-  process.stdout.write(JSON.stringify({ ok: true, version, ...(remote ? { metering } : {}) }) + "\n");
+  process.stdout.write(JSON.stringify({ ok: true, version, ...traceResult(), ...(remote ? { metering } : {}) }) + "\n");
 } catch (e) {
   process.stdout.write(JSON.stringify({ ok: false, version,
-    code: allowedCodes.has(e?.message) ? e.message : "PI_SDK_ERROR", ...(remote ? { metering } : {}) }) + "\n");
+    code: noProgress ? "PI_NO_PROGRESS" : allowedCodes.has(e?.message) ? e.message : "PI_SDK_ERROR", ...traceResult(), ...(remote ? { metering } : {}) }) + "\n");
 } finally {
   session?.dispose();
 }
