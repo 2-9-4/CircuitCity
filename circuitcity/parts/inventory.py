@@ -260,7 +260,71 @@ def supplier_offer(catalog: Catalog, snapshot: str, lcsc: str, part: PartIdentit
               and p["qty_from"] <= quantity and (p["qty_to"] is None or quantity <= p["qty_to"])]
     unit = prices[0] if len(prices) == 1 else None
     if status == "AVAILABLE" and unit is None:
-        status = "BLOCKED_UNKNOWN_PRICE"
+        status = "BLOCKED_AMBIGUOUS_PRICE" if len(prices) > 1 else "BLOCKED_UNKNOWN_PRICE"
     total = (unit * quantity + (policy.setup_fee_usd if channel == "assembly" else Decimal(0))
              if unit is not None and status == "AVAILABLE" else None)
     return Offer(lcsc, channel, quantity, stock, observed, unit, total, status)
+
+
+@dataclass(frozen=True)
+class SourcingPlan:
+    inventory_snapshot: str
+    catalog_snapshot: str
+    evaluated_at: str
+    policy: Policy
+    allocations: tuple[Allocation, ...]
+    offers: tuple[Offer, ...]
+    unresolved: tuple[str, ...]
+
+    @property
+    def complete(self) -> bool:
+        return not self.unresolved and all(o.status == "AVAILABLE" for o in self.offers)
+
+    @property
+    def estimated_usd(self) -> Decimal | None:
+        if not self.complete:
+            return None
+        return sum((o.total_usd for o in self.offers if o.total_usd is not None), Decimal(0))
+
+
+def plan_sourcing(inventory: Inventory, inventory_snapshot: str, catalog: Catalog,
+                  catalog_snapshot: str, demands: tuple[Demand, ...],
+                  supplier_ids: dict[str, str], policy: Policy, *,
+                  now: datetime) -> SourcingPlan:
+    """Read-only BOM plan; group remaining units by supplier SKU before quoting.
+
+    Caller provides explicit supplier candidates for exact parts; this is not
+    substitution or optimization. No implicit network, reservations or purchases.
+    """
+    if set(supplier_ids) - {d.ref for d in demands}:
+        raise ValueError("Supplier mapping contains unknown demand reference")
+    # Even an all-owned plan must bind a real catalog snapshot.
+    with closing(catalog._open(catalog_snapshot)) as db:
+        if db.execute("SELECT value FROM meta WHERE key='snapshot'").fetchone()[0] != catalog_snapshot:
+            raise ValueError("Catalog snapshot mismatch")
+    allocations = allocate(inventory, inventory_snapshot, demands, policy, now=now)
+    grouped: dict[str, tuple[PartIdentity, int]] = {}
+    unresolved: list[str] = []
+    for a in allocations:
+        if a.status == "BLOCKED_PACKAGE":
+            unresolved.append(a.ref + ":BLOCKED_PACKAGE")
+            continue
+        if not a.remaining:
+            continue
+        lcsc = supplier_ids.get(a.ref)
+        if not lcsc:
+            unresolved.append(a.ref + ":MISSING_SUPPLIER")
+            continue
+        part, count = grouped.get(lcsc, (a.part, 0))
+        if part != a.part:
+            raise ValueError("One supplier ID cannot identify different exact MPNs")
+        grouped[lcsc] = (part, count + a.remaining)
+    offers: list[Offer] = []
+    for lcsc, (part, count) in sorted(grouped.items()):
+        try:
+            offers.append(supplier_offer(catalog, catalog_snapshot, lcsc, part, count, policy,
+                                         now=now))
+        except KeyError:
+            unresolved.append(lcsc + ":UNKNOWN_SUPPLIER")
+    return SourcingPlan(inventory_snapshot, catalog_snapshot, now.isoformat(), policy,
+                        allocations, tuple(offers), tuple(unresolved))

@@ -24,7 +24,13 @@ price breaks; missing/stale stock, insufficient quantity, unknown price,
 absent assembly listing and unsupported assembler block. USD uses Decimal.
 Explicit flat assembly setup fee is an estimate, not a JLC quotation.
 
-Initial scope: plans are not persistent reservations, and multiple separate
+BOM-level plan_sourcing aggregates supplier units after owned-stock allocation,
+charges a configured setup fee once per SKU, blocks ambiguous price breaks,
+and reports unresolved references or missing offers. Complete means quantity/
+sourcing complete, not electrically approved. It retains both snapshot IDs,
+policy and evaluation time; no model or network.
+
+Plans are not persistent reservations, and multiple separate
 plans can allocate the same stock. No automatic purchase, restocking, live
 supplier calls, part substitutions, global SKU optimization or assembly
 fee schedule. Supplier availability does not imply electrical eligibility;
