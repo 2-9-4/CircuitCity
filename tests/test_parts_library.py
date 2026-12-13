@@ -43,3 +43,69 @@ def test_exact_variant_and_review_gate(tmp_path):
     assert lib.check(bundle, required=("max_voltage",)).status == "blocked"
     next(lib.blobs.glob("*.kicad_mod")).unlink()
     assert lib.check(bundle).reasons == ("CORRUPT_ASSET_CACHE",)
+
+
+def test_native_commit_boundary_and_persistent_manifest(tmp_path):
+    import shutil
+
+    from circuitcity.cad.schematic import Patch, Replace, objects, schematic, target_for
+    from circuitcity.cad.transaction import Editor
+    from test_native_schematic import CHILD, FIXTURE, ROOT, SYMBOL, FixtureOracle, note
+
+    project = tmp_path / "project"
+    shutil.copytree(FIXTURE, project)
+    part = PartIdentity("Example", "R-EXACT")
+    page = "R-EXACT 0805 pin 1 and pin 2 unnamed"
+    evidence = EvidenceCache(tmp_path, extractor=lambda _: [page])
+    sid = evidence.upload(part, Source("Example", "https://example.com/r.pdf", "datasheet"),
+                          b"%PDF-1.4 fixture")
+    evidence.verify_applicability(part, sid, page=1, quote="R-EXACT",
+                                  reviewer="human", rationale="exact ordering code")
+    for name, value in [("package", "0805"), ("pin_map", '{"1":"","2":""}')]:
+        fid = evidence.propose_fact(part, sid, name=name, value=value, page=1,
+            locator="drawing", quote=page, conditions="exact variant", proposed_by="model")
+        evidence.verify_fact(fid, "human")
+    child = project / CHILD
+    text = child.read_text()
+    definition = schematic(text).one("lib_symbols").one("symbol")
+    native_symbol = ("(kicad_symbol_lib " + text[definition.start:definition.end]
+                     .replace('"Device:R"', '"R"', 1) + ")").encode()
+    # Actual native symbol from the committed KiCad fixture, synthetic footprint
+    # and datasheet for gate behavior, not a real approved resistor.
+    footprint = b'(footprint "R_TEST" (pad "1" smd rect (at -1 0) (size 1 1)) (pad "2" smd rect (at 1 0) (size 1 1)))'
+    bundle = Bundle(part, sid, "0805", "R", "R_TEST", native_symbol, footprint, "fixture")
+    cache = LibraryCache(evidence, tmp_path)
+    key = cache.review(bundle, reviewer="human", rationale="fixture only",
+                       geometry=True, orientation=True, exposed_pad=True, polarity=True)
+    reopened = LibraryCache(evidence, tmp_path)
+    assert reopened.load(key) == (bundle, ())
+    (project / "CircuitCity.pretty").mkdir()
+    fp = project / "CircuitCity.pretty" / "R_TEST.kicad_mod"
+    fp.write_bytes(footprint)
+    (project / "fp-lib-table").write_text(
+        '(fp_lib_table (lib (name "CircuitCity") (type "KiCad") '
+        '(uri "${KIPRJMOD}/CircuitCity.pretty") (options "") (descr "")))')
+    node = objects(schematic(text))[SYMBOL]
+    fragment = text[node.start:node.end].replace("Resistor_SMD:R_0805_2012Metric",
+                                                "CircuitCity:R_TEST")
+    fragment = fragment[:-1] + ('(property "Manufacturer" "Example")'
+                               '(property "MPN" "R-EXACT")'
+                               f'(property "CircuitCity Bundle" "{key}"))')
+    patch = Patch(file=CHILD, operations=(Replace(target=target_for(CHILD, text, SYMBOL),
+                                                fragment=fragment),))
+    unconfigured = Editor(project, ROOT, FixtureOracle())
+    with pytest.raises(ValueError, match="reviewed bundle"):
+        unconfigured.prepare(unconfigured.capture(), patch)
+    editor = Editor(project, ROOT, FixtureOracle(), library_cache=reopened)
+    plan = editor.prepare(editor.capture(), patch)
+    editor.commit(plan)
+    assert "R-EXACT" in child.read_text()
+    # Native asset corruption blocks even an otherwise graphical transaction.
+    fp.write_bytes(footprint + b" ")
+    with pytest.raises(ValueError, match="Project footprint differs"):
+        editor.prepare(editor.capture(), note())
+    fp.write_bytes(footprint)
+    staged = editor.prepare(editor.capture(), note())
+    next(reopened.blobs.glob("*.kicad_sym")).unlink()
+    with pytest.raises(OSError):
+        editor.commit(staged)

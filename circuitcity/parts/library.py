@@ -11,11 +11,13 @@ from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any
 from uuid import uuid4
 
 from circuitcity.cad.sexpr import Node, parse
+from circuitcity.cad.schematic import objects, schematic
 from circuitcity.parts.evidence import EvidenceCache, PartIdentity
 from circuitcity.storage.workspace import default_knowledge_root
 
@@ -40,7 +42,7 @@ def _node(data: bytes, tag: str) -> Node:
     return root
 
 
-def symbol_pins(data: bytes, symbol_name: str) -> dict[str, str]:
+def symbol_definition(data: bytes, symbol_name: str) -> Node:
     root = _node(data, "kicad_symbol_lib")
     matches = [n for n in root.children("symbol") if n.atom(1).value == symbol_name]
     if len(matches) != 1:
@@ -48,6 +50,11 @@ def symbol_pins(data: bytes, symbol_name: str) -> dict[str, str]:
     symbol = matches[0]
     if symbol.children("extends"):
         raise ValueError("Inherited symbols must be resolved before qualification")
+    return symbol
+
+
+def symbol_pins(data: bytes, symbol_name: str) -> dict[str, str]:
+    symbol = symbol_definition(data, symbol_name)
     pins: dict[str, str] = {}
     for unit in (symbol, *symbol.children("symbol")):
         if unit.children("symbol") and unit is not symbol:
@@ -55,7 +62,7 @@ def symbol_pins(data: bytes, symbol_name: str) -> dict[str, str]:
         for pin in unit.children("pin"):
             number = pin.one("number").atom(1).value
             name = pin.one("name").atom(1).value
-            if not number or not name or (number in pins and pins[number] != name):
+            if not number or (number in pins and pins[number] != name):
                 raise ValueError("Empty or conflicting symbol pin")
             pins[number] = name
     if not pins:
@@ -120,6 +127,8 @@ class LibraryCache:
             db.execute("""CREATE TABLE IF NOT EXISTS reviews (
                 bundle_key TEXT PRIMARY KEY, evidence_key TEXT NOT NULL,
                 reviewer TEXT NOT NULL, rationale TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS bundles (
+                bundle_key TEXT PRIMARY KEY, metadata TEXT NOT NULL)""")
 
     def _expected(self, bundle: Bundle, required: tuple[str, ...]) -> tuple[dict[str, str], str]:
         # Check the *specific* reviewed source used by this bundle, not an
@@ -151,7 +160,7 @@ class LibraryCache:
             raise ValueError("PACKAGE_MISMATCH")
         raw: Any = json.loads(values["pin_map"])
         if not isinstance(raw, dict) or not raw or any(
-                not isinstance(k, str) or not k or not isinstance(v, str) or not v
+                not isinstance(k, str) or not k or not isinstance(v, str)
                 for k, v in raw.items()):
             raise ValueError("INVALID_REVIEWED_PIN_MAP")
         return dict(raw), digest(_json(selected).encode())
@@ -201,7 +210,15 @@ class LibraryCache:
             raise ValueError("VISUAL_REVIEW_REQUIRED")
         key = self._validate(bundle, required)
         self._cache(bundle)
+        metadata = _json({"manufacturer": bundle.part.manufacturer, "mpn": bundle.part.mpn,
+                          "source_id": bundle.source_id, "package": bundle.package,
+                          "symbol_name": bundle.symbol_name, "footprint_name": bundle.footprint_name,
+                          "symbol": digest(bundle.symbol), "footprint": digest(bundle.footprint),
+                          "origin": bundle.origin,
+                          "model": digest(bundle.model) if bundle.model is not None else None,
+                          "required": sorted(set(required))})
         with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("INSERT OR REPLACE INTO bundles VALUES (?,?)", (bundle.key, metadata))
             db.execute("INSERT OR REPLACE INTO reviews VALUES (?,?,?,?)",
                        (bundle.key, key, reviewer, rationale))
         return bundle.key
@@ -227,3 +244,109 @@ class LibraryCache:
         if decision.bundle_key is None:
             raise ValueError("; ".join(decision.reasons))
         return decision.bundle_key
+
+
+    def _blob(self, key: str, ext: str) -> bytes:
+        if not re.fullmatch(r"[0-9a-f]{64}", key):
+            raise ValueError("Invalid asset digest")
+        data = (self.blobs / (key + "." + ext)).read_bytes()
+        if digest(data) != key:
+            raise ValueError("CORRUPT_ASSET_CACHE")
+        return data
+
+    def load(self, key: str) -> tuple[Bundle, tuple[str, ...]]:
+        """Recover the exact reviewed native bytes and additional required facts."""
+        if not re.fullmatch(r"[0-9a-f]{64}", key):
+            raise ValueError("Invalid bundle key")
+        with closing(sqlite3.connect(self.db)) as db:
+            row = db.execute("SELECT metadata FROM bundles WHERE bundle_key=?", (key,)).fetchone()
+        if row is None:
+            raise ValueError("UNKNOWN_REVIEWED_BUNDLE")
+        m = json.loads(row[0])
+        bundle = Bundle(PartIdentity(m["manufacturer"], m["mpn"]), m["source_id"],
+                        m["package"], m["symbol_name"], m["footprint_name"],
+                        self._blob(m["symbol"], "kicad_sym"), self._blob(m["footprint"], "kicad_mod"),
+                        m["origin"], self._blob(m["model"], "step") if m["model"] else None)
+        if bundle.key != key:
+            raise ValueError("CORRUPT_BUNDLE_MANIFEST")
+        required = tuple(str(x) for x in m["required"])
+        self.require(bundle, required=required)
+        return bundle, required
+
+
+FIELDS = ("Manufacturer", "MPN", "CircuitCity Bundle")
+
+
+def _selection(node: Node) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for p in node.children("property"):
+        name = p.atom(1).value
+        if name.casefold() in {x.casefold() for x in FIELDS}:
+            if name not in FIELDS or name in fields:
+                raise ValueError("Ambiguous exact-MPN fields")
+            fields[name] = p.atom(2).value
+    # Manufacturer alone is not necessarily a selected part.
+    return fields if fields.get("MPN") or fields.get("CircuitCity Bundle") else {}
+
+
+def check_native_selection(before: dict[str, bytes], after: dict[str, bytes],
+                           cache: LibraryCache | None) -> None:
+    """Enforce the canonical selection fields on every saved schematic transaction.
+
+    Generic placeholders have no MPN or bundle field. Selected symbols must
+    reference reviewed embedded definitions and a pinned project-local footprint.
+    Human edits outside the harness are not prevented; a subsequent harness
+    commit rechecks them. Noncanonical custom supplier fields are not inferred.
+    """
+    loaded: dict[str, Bundle] = {}
+    for file, data in after.items():
+        if not file.endswith(".kicad_sch"):
+            continue
+        root = schematic(data.decode("utf-8"))
+        current = objects(root)
+        previous = objects(schematic(before[file].decode("utf-8"))) if file in before else {}
+        for uid, node in current.items():
+            if node.tag != "symbol":
+                continue
+            fields = _selection(node)
+            if not fields:
+                if uid in previous and previous[uid].tag == "symbol" and _selection(previous[uid]):
+                    raise ValueError("Cannot silently clear exact-MPN selection")
+                continue
+            if cache is None or any(not fields.get(x) for x in FIELDS):
+                raise ValueError("Exact MPN requires reviewed bundle and configured library cache")
+            key = fields["CircuitCity Bundle"]
+            if key not in loaded:
+                loaded[key] = cache.load(key)[0]
+            bundle = loaded[key]
+            if (fields["Manufacturer"], fields["MPN"]) != (bundle.part.manufacturer, bundle.part.mpn):
+                raise ValueError("Selected exact MPN differs from reviewed bundle")
+            lib_id = node.one("lib_id").atom(1).value
+            if ":" not in lib_id or lib_id.split(":", 1)[1] != bundle.symbol_name:
+                raise ValueError("Selected symbol differs from reviewed bundle")
+            embedded = [n for n in root.one("lib_symbols").children("symbol")
+                        if n.atom(1).value == lib_id]
+            expected = symbol_definition(bundle.symbol, bundle.symbol_name)
+            # KiCad embeds the library nickname in the top-level name only.
+            if len(embedded) != 1 or embedded[0].key()[2:] != expected.key()[2:]:
+                raise ValueError("Embedded symbol differs from reviewed bundle")
+            name = bundle.footprint_name
+            if not re.fullmatch(r"[A-Za-z0-9_.+-]+", name) or name in (".", ".."):
+                raise ValueError("Unsupported footprint name")
+            footprints = [p.atom(2).value for p in node.children("property")
+                          if p.atom(1).value == "Footprint"]
+            if footprints != ["CircuitCity:" + name]:
+                raise ValueError("Selected footprint differs from reviewed bundle")
+            table_data = after.get("fp-lib-table")
+            if table_data is None:
+                raise ValueError("Project-local footprint library table required")
+            table = parse(table_data.decode("utf-8"))
+            if table.tag != "fp_lib_table":
+                raise ValueError("Invalid footprint library table")
+            libs = [n for n in table.children("lib")
+                    if n.one("name").atom(1).value == "CircuitCity"]
+            if (len(libs) != 1 or libs[0].one("type").atom(1).value != "KiCad"
+                    or libs[0].one("uri").atom(1).value != "${KIPRJMOD}/CircuitCity.pretty"):
+                raise ValueError("Expected pinned project-local CircuitCity footprint library")
+            if after.get("CircuitCity.pretty/" + name + ".kicad_mod") != bundle.footprint:
+                raise ValueError("Project footprint differs from reviewed bundle")

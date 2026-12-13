@@ -27,3 +27,24 @@ real fixtures. The evidence schema uses reviewed JSON pin maps rather
 than assuming the extraction model can produce verified mappings.
 The public require() boundary is not yet enforced on every schematic
 commit; that must be wired into the exact part selection workflow.
+
+## Native selection boundary
+
+A reviewed bundle manifest is stored alongside the immutable native assets;
+load(key) recovers bytes and rechecks the recorded required facts, exact
+identity and review. Legacy reviews without manifests must be reviewed again.
+The native Editor checks every schematic in its snapshot at prepare and
+commit. Canonical instance properties are Manufacturer, MPN and CircuitCity
+Bundle (reviewed key). No nonempty MPN or bundle key may pass without all
+three fields and a configured LibraryCache. It checks the exact embedded
+symbol definition (except top-level library nickname) and exact project-local
+footprint bytes via a CircuitCity fp-lib-table entry with URI
+${KIPRJMOD}/CircuitCity.pretty. Existing selections cannot silently be cleared
+on a surviving symbol UUID. A symbol may be deleted. Generic placeholders
+and human GUI edits remain possible; noncanonical fields/Value strings are
+not inferred as exact selections. Final BOM export will need a separate
+complete-selection gate (#20). Existing local files must be installed by a
+trusted caller before staging; this does not automatically import external
+libraries or mutate multiple native files in one transaction. Real drawing
+review remains a trusted human action; exact structural matching deliberately
+rejects format-changing KiCad reserialization until explicitly re-reviewed.
