@@ -134,14 +134,15 @@ class _Check:
                 self.fail("BACKFEED" if p.safe_when_off is False else "UNKNOWN_BACKFEED",
                           net.name + "/" + p.name, "Disabled endpoint on energized rail")
         supply = self.interval(source.voltage, "V", net.name + "/source.voltage")
+        ratings: tuple[tuple[str, Unit, Qualifier], ...] = (
+            ("continuous", "A", "min"), ("peak", "A", "min"),
+            ("peak_duration", "s", "min"), ("inrush", "A", "min"),
+            ("ripple", "V", "max"), ("ready_time", "s", "max"),
+        )
         capacities = {
             key: self.val(getattr(source, key), unit, qual, net.name + "/source." + key,
                           nonnegative=True)
-            for key, unit, qual in (
-                ("continuous", "A", "min"), ("peak", "A", "min"),
-                ("peak_duration", "s", "min"), ("inrush", "A", "min"),
-                ("ripple", "V", "max"), ("ready_time", "s", "max"),
-            )
+            for key, unit, qual in ratings
         }
         continuous: list[Decimal | None] = []
         peaks: list[Decimal | None] = []
