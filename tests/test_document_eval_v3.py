@@ -1,0 +1,92 @@
+import json
+import sqlite3
+
+import pytest
+
+from benchmarks import document_evidence_v3 as r
+from benchmarks import run_document_eval_v2 as v2
+
+
+def test_counts_and_physical_units():
+    assert r.count_supported(2,"Dual ARM Cortex-M0+ @ 133 MHz","core_count")
+    assert r.count_supported(56,"QFN-56 package","pin_count")
+    assert not r.count_supported(-56,"QFN-56 package","pin_count")
+    assert not list(r.quantities("9:8 SPEED: LS=01 FS=10 WC 0x0","mbps"))
+    assert 12 in list(r.quantities("Full speed 12 Mb/s","mbps"))
+    assert 500 in list(r.quantities("Maximum 500 ksps","ksps"))
+    assert 50 in list(r.quantities("0.05 V","mv"))
+    assert 7 in list(r.quantities("7×7 mm","mm"))
+    assert -40 in list(r.quantities("−40 to 85 °C","c"))
+    assert 85 in list(r.quantities("−40 to 85 °C","c"))
+
+
+def test_table_bounds_and_context():
+    pages=[["Absolute maximum ratings",
+            "Domain         Min       Max       Unit",
+            "IOVDD          -0.5      3.63      V",
+            "USB_VDD        3.3                 V",
+            "USB_VDD nominal 3.3 V",
+            "Recommended operating conditions",
+            "Domain         Min       Max       Unit",
+            "IOVDD          1.8       3.3       V"]]
+    spans=[v2.render_span(1,1,8,pages)]
+    src={"document_id":"test","sha256":"a"*64}
+    row={"domain":"IOVDD","minimum_v":-0.5,"maximum_v":3.63,"conditions":[],"evidence":["p1l3"]}
+    spec={"domain":"text","minimum_v":"number?","maximum_v":"number?"}
+    result=r.evidence_cell(row,spec,"absolute_supply","limits",spans,pages,src)
+    assert any("Absolute" in x["quote"] for x in result["table_context"])
+    with pytest.raises(ValueError):
+        r.evidence_cell({**row,"minimum_v":3.63,"maximum_v":-0.5},spec,"absolute_supply","limits",spans,pages,src)
+    with pytest.raises(ValueError):
+        r.evidence_cell({**row,"domain":"USB_VDD","minimum_v":3.3,"maximum_v":3.3,"evidence":["p1l5"]},
+                        spec,"operating_supply","ranges",spans,pages,src)
+    # A data row cannot borrow a heading outside the authorized supplied spans.
+    with pytest.raises(ValueError):
+        r.evidence_cell(row,spec,"absolute_supply","limits",[v2.render_span(1,3,3,pages)],pages,src)
+
+
+def test_recovery_preserves_proposals_and_bounds_scope():
+    contract=json.loads(v2.CONTRACT.read_text())
+    qs=[{"field_id":"serial","question":"Serial counts"},{"field_id":"wrong_ordering_code","question":"Exact code"}]
+    first=[{"field_id":"serial","members":{
+        "uart_count":{"status":"proposed","value":2},
+        "spi_count":{"status":"unresolved","value":None},
+        "i2c_count":{"status":"rejected","value":None}}},
+        {"field_id":"wrong_ordering_code","members":{"documented_capacity":{"status":"unresolved","value":None}}}]
+    pending,sub=r.recovery_plan(first,qs,contract)
+    assert [q["field_id"] for q in pending]==["serial"]
+    assert set(sub["fields"]["serial"]["members"])=={"spi_count","i2c_count"}
+    second=[{"field_id":"serial","members":{
+        "spi_count":{"status":"proposed","value":2},
+        "i2c_count":{"status":"unresolved","value":None}}}]
+    merged,changes=r.merge_recovery(first,second,contract)
+    assert merged[0]["members"]["uart_count"]==first[0]["members"]["uart_count"]
+    assert merged[0]["members"]["spi_count"]["value"]==2
+    assert len(changes)==1
+    assert first[0]["members"]["spi_count"]["value"] is None
+
+
+def test_coverage_and_table_conflicts():
+    contract=json.loads(v2.CONTRACT.read_text())
+    domains={"field_id":"supply_domains","members":{"domains":{"status":"proposed","value":[{"domain":"IOVDD"},{"domain":"DVDD"}]}}}
+    row={"domain":"IOVDD","minimum_v":1.8,"maximum_v":3.3,"nominal_v":None,"conditions":[]}
+    old={"field_id":"operating_supply","members":{"ranges":{"status":"proposed","value":[row]}}}
+    r.coverage([domains,old])
+    assert old["members"]["ranges"]["status"]=="partial"
+    assert old["members"]["ranges"]["missing_discovered_domains"]==["dvdd"]
+    new={"field_id":"operating_supply","members":{"ranges":{"status":"proposed","value":[{**row,"maximum_v":3.6}]}}}
+    merged,_=r.merge_recovery([domains,old],[new],contract)
+    assert merged[1]["members"]["ranges"]["value"]==[row]
+    assert merged[1]["members"]["ranges"]["recovery_conflicts"]
+
+
+def test_retrieval_keeps_header_with_row():
+    pages=[["Introduction"],["Absolute maximum ratings","Domain         Min       Max       Unit"]+
+            [""]*20+["IOVDD          -0.5      3.63      V"]]
+    qs=[{"field_id":"absolute_supply","question":"IOVDD absolute maximum ratings"}]
+    contract=json.loads(v2.CONTRACT.read_text())
+    with sqlite3.connect(":memory:") as db:
+        v2.v1.index_pages(db,pages)
+        spans,_=r.candidate_spans(db,pages,qs,contract,10000)
+        assert any(s.page==2 and s.first<=2 and s.last>=23 for s in spans)
+        assert not r.candidate_spans(db,pages,qs,contract,1)[0]

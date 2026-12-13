@@ -81,3 +81,21 @@ python -m benchmarks.run_document_eval_v2 --work "$WORK" --model "$MODEL" --dige
 ```
 
 Reuse exact options/workspace to resume; completed attempts remain cached. Optional --retry-http-500 permits exactly one extra inference attempt on a chat HTTP 500, recorded separately in the report and run fingerprint (not comparable as first-attempt qualification). Each attempt has its own wall and token ceiling; no retries for policy, schema, model identity or missing evidence. Default off for baseline comparability. Review the report including rejected members, attempts, and citations.
+
+
+## V3 unit-aware evidence and bounded recovery
+
+V3 reuses the original 23 questions and 56-member V2 contract, with unchanged document revision and default batch/context budgets. The host performs phrase retrieval, expands layout-preserved table context on the same page, and checks literal quantities with compatible units (including selected conversions and shared range units). Count guards recognize dual and QFN-style pin identifiers. Supply bounds require domain-specific cited rows, matching min/max columns and an operating/absolute-rating heading; nominal values do not establish bounds. These conservative heuristics can reject valid citations; they cannot prove semantic entailment, parse arbitrary tables, or recover missing graphic information. Table context is recorded separately from the model's exact citations. Supply completeness is checked against discovered domains in the same batch, not an independent gold domain list. Other table completeness is explicitly unverified.
+
+A host-controlled second pass requests only unresolved/rejected/partial members (plus a one-row clock table needing alternate-limit review). The negative applicability fields are not re-queried just because the model abstained. Recovery prioritizes new spans and then fills remaining evidence budget. It preserves proposed scalar members; compatible additional rows can be merged and conflicting rows are recorded without overwriting originals. Initial and recovery answers, requests, retrieval, timing, and usage are retained separately. Maximum two model calls per original batch, each with the original per-call budget, no infrastructure retry or autonomous agent task creation. A failed recovery does not discard the initial response. The same model and batch settings can be run with --no-recovery for an ablation. Both are development evidence, not automatic route qualification. V1/V2 remain unchanged; Pi document tools and independent semantic scoring still pending.
+
+```bash
+WORK=$(mktemp -d /tmp/circuitcity-document-v3.XXXXXXXX)
+MODEL=nemotron-3.5-bolt:e4b
+VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | python -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | python -c 'import json,sys; print(next(m["digest"] for m in json.load(sys.stdin)["models"] if m["name"]==sys.argv[1]))' "$MODEL")
+python -m benchmarks.run_document_eval_v3 --work "$WORK" --model "$MODEL" --digest "$DIGEST" \
+  --version "$VERSION" --think on --confirm-cloud-disabled
+```
+
+Send report.json and config.json. Reuse exact options and workspace to resume completed batches. The batch checkpoint is written after both passes; interrupting a batch before its checkpoint can replay it. Do not interpret populated members as verified facts. The evaluation is still unscored.
