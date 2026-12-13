@@ -8,6 +8,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
+import sys
 from statistics import median
 from time import perf_counter
 
@@ -27,9 +28,14 @@ def main():
         parser.error("--import-source requires --source-url and cannot be combined with --snapshot")
     cat = Catalog(args.knowledge_root)
     import_seconds = None
+    import_events = []
     if args.import_source is not None:
         start = perf_counter()
-        version = cat.refresh(args.import_source, source_url=args.source_url)
+        def progress(phase, rows):
+            elapsed = perf_counter() - start
+            import_events.append({"phase": phase, "rows": rows, "elapsed_seconds": elapsed})
+            print(f"{phase}: {rows:,} rows ({elapsed:.1f}s)", file=sys.stderr, flush=True)
+        version = cat.refresh(args.import_source, source_url=args.source_url, progress=progress)
         import_seconds = perf_counter() - start
     else:
         version = args.snapshot or cat.current()
@@ -37,16 +43,25 @@ def main():
     with closing(cat._open(version)) as db:
         metadata = dict(db.execute("SELECT key,value FROM meta"))
         counts = dict(db.execute("SELECT present,count(*) FROM parts GROUP BY present"))
+        repeated_starts = dict(db.execute("""SELECT channel,count(*) FROM (
+            SELECT channel,lcsc,qty_from FROM prices GROUP BY channel,lcsc,qty_from
+            HAVING count(*) > 1) GROUP BY channel"""))
         categories = list(db.execute("SELECT category,count(*) AS n FROM parts WHERE present=1 "
                                      "GROUP BY category ORDER BY n DESC LIMIT 5"))
         attrs = list(db.execute("SELECT source,name,unit,value FROM attrs WHERE unit IS NOT NULL "
                                 "ORDER BY source,name,unit,sort_key LIMIT 5"))
     query_specs = [("unfiltered", {})]
     query_specs.extend((f"category:{row[0]}", {"category": row[0]}) for row in categories)
-    query_specs.extend((f"numeric:{row[0]}:{row[1]}:{row[2]}",
+    query_specs.extend((f"numeric:{row[0]}:{row[1]}:{row[3]} {row[2]}",
                         {"numeric": (NumericFilter(row[1], row[2], Decimal(row[3]),
                                                    Decimal(row[3]), source=row[0]),)})
                        for row in attrs)
+    query_specs.extend([
+        ("resistors:4.7kΩ", {"category": "Resistors", "numeric": (
+            NumericFilter("Resistance", "ohm", Decimal("4700"), Decimal("4700")),)}),
+        ("capacitors:100nF", {"category": "Capacitors", "numeric": (
+            NumericFilter("Capacitance", "F", Decimal("1e-7"), Decimal("1e-7")),)}),
+    ])
     measurements = []
     for label, kwargs in query_specs:
         durations = []
@@ -64,6 +79,8 @@ def main():
               "absent": counts.get(0, 0), "import_seconds": import_seconds,
               "source_bytes": (directory / "source.sqlite3").stat().st_size,
               "index_bytes": (directory / "index.sqlite3").stat().st_size,
+              "repeated_price_start_groups": repeated_starts,
+              "import_events": import_events,
               "queries": measurements, "network_requests": 0}
     with sqlite3.connect(cat.root / "audit.sqlite3") as audit:
         report["audited_queries"] = audit.execute(
