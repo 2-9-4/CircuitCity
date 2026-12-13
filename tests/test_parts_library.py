@@ -109,3 +109,21 @@ def test_native_commit_boundary_and_persistent_manifest(tmp_path):
     next(reopened.blobs.glob("*.kicad_sym")).unlink()
     with pytest.raises(OSError):
         editor.commit(staged)
+
+
+def test_extract_selected_native_symbol_without_other_definitions(tmp_path):
+    from circuitcity.parts.library import local_bundle, symbol_pins
+
+    sym = tmp_path / "library.kicad_sym"
+    sym.write_bytes(SYM[:-1] + b'(symbol "UNRELATED" (pin passive line (name "X") (number "9"))))')
+    fp = tmp_path / "QFN.kicad_mod"
+    fp.write_bytes(FP)
+    bundle = local_bundle(PartIdentity("Example", "ABC-EP"), "source", "QFN-3",
+        symbol_path=sym, symbol_name="ABC", footprint_path=fp, footprint_name="QFN",
+        origin="local library")
+    assert b"UNRELATED" not in bundle.symbol
+    assert symbol_pins(bundle.symbol, "ABC") == {"1": "IN", "2": "GND", "3": "EP"}
+    assert bundle.footprint == FP
+    with pytest.raises(ValueError):
+        local_bundle(bundle.part, "source", "QFN-3", symbol_path=sym, symbol_name="MISSING",
+                     footprint_path=fp, footprint_name="QFN", origin="local")

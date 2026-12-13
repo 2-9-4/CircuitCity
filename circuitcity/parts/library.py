@@ -22,6 +22,7 @@ from circuitcity.parts.evidence import EvidenceCache, PartIdentity
 from circuitcity.storage.workspace import default_knowledge_root
 
 MAX_ASSET = 2 * 1024 * 1024
+MAX_LIBRARY = 32 * 1024 * 1024
 REQUIRED = ("package", "pin_map")
 
 
@@ -68,6 +69,44 @@ def symbol_pins(data: bytes, symbol_name: str) -> dict[str, str]:
     if not pins:
         raise ValueError("Missing symbol pins")
     return pins
+
+
+def local_symbol_asset(path: Path, name: str) -> bytes:
+    """Extract one original native symbol and library header, no regeneration."""
+    with path.open("rb") as stream:
+        data = stream.read(MAX_LIBRARY + 1)
+    if len(data) > MAX_LIBRARY:
+        raise ValueError("Oversized source symbol library")
+    source = data.decode("utf-8")
+    root = parse(source)
+    if root.tag != "kicad_symbol_lib":
+        raise ValueError("Expected native symbol library")
+    matches = [n for n in root.children("symbol") if n.atom(1).value == name]
+    if len(matches) != 1:
+        raise ValueError("Exact native symbol required")
+    header = [source[n.start:n.end] for n in root.children() if n.tag != "symbol"]
+    selected = matches[0]
+    asset = ("(kicad_symbol_lib\n" + "\n".join(header)
+             + "\n" + source[selected.start:selected.end] + "\n)\n").encode()
+    symbol_pins(asset, name)
+    return asset
+
+
+def local_bundle(part: PartIdentity, source_id: str, package: str, *,
+                 symbol_path: Path, symbol_name: str, footprint_path: Path,
+                 footprint_name: str, origin: str, model_path: Path | None = None) -> Bundle:
+    """Trusted local importer; not a review. No network or converter execution."""
+    with footprint_path.open("rb") as stream:
+        footprint = stream.read(MAX_ASSET + 1)
+    footprint_pads(footprint, footprint_name)
+    model = None
+    if model_path is not None:
+        with model_path.open("rb") as stream:
+            model = stream.read(32 * 1024 * 1024 + 1)
+        if not model or len(model) > 32 * 1024 * 1024:
+            raise ValueError("INVALID_MODEL_BYTES")
+    return Bundle(part, source_id, package, symbol_name, footprint_name,
+                  local_symbol_asset(symbol_path, symbol_name), footprint, origin, model)
 
 
 def footprint_pads(data: bytes, footprint_name: str) -> set[str]:

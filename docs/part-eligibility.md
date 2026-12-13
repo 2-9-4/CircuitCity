@@ -17,16 +17,14 @@ fact records. Changed assets/evidence or missing/corrupt cached bytes
 require requalification. No automatic review from a model. Reuse via
 check/require. Generic placeholders remain outside the exact-MPN gate.
 
-Initial scope: native local files supplied by a trusted caller; no JLC
-converter invocation, real package drawing review or native editor commit
-integration yet. Geometry/rotation/polarity are reviewer assertions, not
+Native local files are supplied by a trusted caller; no JLC converter
+invocation or actual manufacturer drawing review in the fixture. Geometry/rotation/polarity are reviewer assertions, not
 algorithmically verified. Multi-unit pin numbers with conflicting names,
 inheritance, nonstandard unlabeled electrical pads are rejected; more
 complex stacked/hidden pins, aliases, slot geometry and 3D validation need
 real fixtures. The evidence schema uses reviewed JSON pin maps rather
 than assuming the extraction model can produce verified mappings.
-The public require() boundary is not yet enforced on every schematic
-commit; that must be wired into the exact part selection workflow.
+The canonical exact-MPN selection gate is described below.
 
 ## Native selection boundary
 
@@ -48,3 +46,9 @@ trusted caller before staging; this does not automatically import external
 libraries or mutate multiple native files in one transaction. Real drawing
 review remains a trusted human action; exact structural matching deliberately
 rejects format-changing KiCad reserialization until explicitly re-reviewed.
+
+Local adapter: local_bundle extracts a single symbol and original library
+header from a local .kicad_sym (up to 32 MiB), preserves the supplied native
+footprint/model bytes, and never confers eligibility. Inherited symbols
+must be resolved by a trusted import process. Use benchmarks/probe_library.py
+to inspect installed native assets; output is not a review.
