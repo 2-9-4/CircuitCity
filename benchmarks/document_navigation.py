@@ -169,6 +169,18 @@ class SearchRequest(v2.v1.Wire):
     limit: int=Field(default=8,ge=1,le=12)
 
 
+class JsonSubmission(v2.v1.Wire):
+    json_text: str=Field(min_length=2,max_length=65536)
+
+
+def decode_submission(args,model):
+    """Keep the authoritative model/schema unchanged, regardless of tool wire."""
+    try:
+        return v2.parse_response(args.json_text,model)
+    except ValueError:
+        raise ToolError("SUBMISSION_JSON_INVALID") from None
+
+
 class Reply(v2.v1.Wire):
     # Tool payload is generated only by the trusted bounded navigator.
     data: dict[str,Any]
@@ -287,7 +299,11 @@ class Navigation:
         sealed=ctx.submit(proposal)
         return SubmitResult(proposal=proposal,artifact=sealed)
 
-    def registry(self):
+    def submit_json(self,ctx,args):
+        self.scope(ctx)
+        return self.submit(ctx,decode_submission(args,self.model))
+
+    def registry(self,*,submission_wire="nested"):
         r=Registry()
         r.register(TOOLS[0],"Read chapter-level table of contents (also in initial task).",Empty,Reply,self.contents)
         r.register(TOOLS[1],"Get a section's child headings and table/figure captions; paginate with offset.",SectionRequest,Reply,self.section)
@@ -295,7 +311,12 @@ class Navigation:
         r.register(TOOLS[3],"Read bounded layout text around a table caption by ID; use read_page for continuation.",TableRequest,Reply,self.table)
         r.register(TOOLS[4],"Search the entire authorized document or a section; returns ranked page/line locations, not evidence.",SearchRequest,Reply,self.search)
         r.register(TOOLS[5],"Read a bounded range of physical page lines; follow cross-references.",PageRequest,Reply,self.page)
-        r.register(TOOLS[6],"Submit the exact required nullable typed questionnaire; cite only lines returned by read tools.",self.model,SubmitResult,self.submit)
+        if submission_wire=="nested":
+            r.register(TOOLS[6],"Submit the exact required nullable typed questionnaire; cite only lines returned by read tools.",self.model,SubmitResult,self.submit)
+        elif submission_wire=="json-string":
+            r.register(TOOLS[6],"Submit one json_text string containing the complete questionnaire JSON object. The host strictly checks all required fields and types; cite only lines returned by read tools.",JsonSubmission,SubmitResult,self.submit_json)
+        else:
+            raise ValueError("Unknown submission wire")
         return r
 
 

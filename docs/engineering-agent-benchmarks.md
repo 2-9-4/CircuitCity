@@ -142,3 +142,10 @@ python -m benchmarks.run_document_eval_v4 --provider codex --work "$WORK_REMOTE"
 ```
 
 First inspect the one-batch smoke (partial run exits nonzero). Continue either run with exactly the same options except remove --max-new-batches 1. Completed batches remain cached. A noncheckpointed batch from an interrupted run is deliberately not replayed silently; use a new workspace for an explicit replay. Keep credentials out of uploaded reports; provide report.json, config.json, and optionally outline.json only. The auth directory is separate from the reports and should be removed when no longer needed. The operator must verify subscription usage in Codex independently. The remote model catalog entry and account entitlement must be confirmed by a real local operator run, not inferred from SDK availability.
+
+
+### V4 Nemotron submission transport diagnostic
+
+The optional `--submission-wire json-string` changes only the submit tool transport to a single string containing the exact original questionnaire JSON. The full Pydantic schema is supplied in the prompt; strict parsing (including duplicate-key rejection) happens before staging. Navigation, grants, evidence checking and output schema are unchanged. The original nested transport remains default. This is an A/B diagnostic, not automatic JSON repair and not a confirmed provider fix. The string transport also changes prompt/schema tokenization, so it is not a perfect one-variable inference comparison.
+
+Use `--batch-id identity-2` to reproduce the package batch without replaying other tasks. Select a new /tmp workspace for each explicit rerun; completed failures are cached. A successful explicitly selected batch exits zero without claiming the whole questionnaire is complete. Batch selection does not affect the configuration fingerprint, allowing a later full run in that workspace. Never combine reports with different submission transports as one baseline.

@@ -61,6 +61,7 @@ def _error_category(raw: bytes) -> str:
     text = raw.decode("utf-8", errors="replace").casefold()
     for category, phrases in (
         ("memory", ("out of memory", "failed to allocate", "not enough memory", "insufficient memory")),
+        ("tool_parser", ("tool call parsing failed", "repair failed to produce valid json", "invalid arguments in call to tool", "failed to parse tool call", "error parsing tool call")),
         ("grammar", ("grammar", "gbnf", "json schema")),
         ("cuda", ("cuda error", "cuda failure", "cublas", "ggml_cuda")),
         ("runner", ("runner process", "runner has stopped", "runner has unexpectedly", "runner exited",

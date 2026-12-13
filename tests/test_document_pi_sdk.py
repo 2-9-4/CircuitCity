@@ -20,7 +20,8 @@ WORKER=Path(__file__).resolve().parents[1]/"pi-worker"
 
 
 @pytest.mark.skipif(os.environ.get("CC_PI_SDK_TEST")!="1",reason="requires pinned Pi SDK")
-def test_document_sdk_fixture(tmp_path,monkeypatch):
+@pytest.mark.parametrize("submission_wire",["nested","json-string"])
+def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire):
     # Only CI's disconnected test namespace uses this boundary.
     class Boundary:
         def __init__(self,**kwargs):
@@ -37,6 +38,9 @@ def test_document_sdk_fixture(tmp_path,monkeypatch):
         ("submit_result_v1",{"dma":{"implemented_channel_count":{
             "value":12,"conditions":[],"evidence":["p2l3"]}}})
     ]
+    if submission_wire=="json-string":
+        name,payload=payloads[-1]
+        payloads[-1]=(name,{"json_text":json.dumps(payload)})
     def respond(req):
         body=json.loads(req.content)
         assert body["model"]=="fixture:4b"
@@ -66,7 +70,8 @@ def test_document_sdk_fixture(tmp_path,monkeypatch):
     monkeypatch.setattr(v4,"local_gateway",gateway)
     args=SimpleNamespace(node=Path(os.environ["CC_PI_NODE"]).resolve(),worker_dir=WORKER,
         runtime_root=[],model="fixture:4b",context=8192,input_tokens=20000,output_tokens=2048,
-        per_turn=512,tool_calls=8,max_requests=8,document_bytes=12000,seconds=30)
+        per_turn=512,tool_calls=8,max_requests=8,document_bytes=12000,seconds=30,
+        submission_wire=submission_wire)
     profile=ExecutionProfile(profile_id=uuid4(),engine="pi",engine_version=v4.PI_VERSION,
         backend="ollama_local",backend_version="fixture",model=args.model,model_revision="a"*64,
         auth="none",billing="local_compute",network="loopback",tier="T2",

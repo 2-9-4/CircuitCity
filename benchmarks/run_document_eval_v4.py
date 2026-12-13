@@ -75,7 +75,8 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
     claim=sch.claim(task_id=tid)
     assert claim is not None
     navigation=nav.Navigation(doc,tid,ref,manifest,model,max_bytes=args.document_bytes)
-    broker=Broker(sch,navigation.registry())
+    wire=getattr(args,"submission_wire","nested")
+    broker=Broker(sch,navigation.registry(submission_wire=wire))
     events=[]
     start=time.monotonic()
     result={"status":"failed","answers":[],"usage":None}
@@ -97,6 +98,8 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
                 "contents":doc.children(None),"questions":questions,
                 "requested_members":{q["field_id"]:contract["fields"][q["field_id"]]["members"] for q in questions}},
                 ensure_ascii=False)
+            if wire=="json-string":
+                prompt+="\nSubmission transport: call submit_result_v1 with exactly one string argument named json_text. Its contents must be the complete JSON object matching the schema below. Quote every JSON key. Use JSON null, not a string. No markdown fences. The tool argument itself is a string, not a nested object.\n"+json.dumps(model.model_json_schema(),ensure_ascii=False,separators=(",",":"))
             launch=build_launch(conf,control,socket,token,args.model,args.context,args.per_turn,
                                 prompt,nav.TOOLS)
             if profile:
@@ -206,6 +209,8 @@ def main():
     p.add_argument("--seconds",type=int,default=240)
     p.add_argument("--batch-size",type=int,default=3)
     p.add_argument("--max-new-batches",type=int)
+    p.add_argument("--batch-id",action="append",default=[],help="Run only named original batches; no rebatching")
+    p.add_argument("--submission-wire",choices=("nested","json-string"),default="nested")
     args=p.parse_args()
     if not args.node or min(args.context,args.input_tokens,args.output_tokens,args.per_turn,args.tool_calls,
             args.max_requests,args.document_bytes,args.seconds)<1 or not 1<=args.batch_size<=7:
@@ -253,6 +258,8 @@ def main():
         p.error("PDF page count mismatch")
     doc=nav.Document(pages)
     jobs=list(v1.batches(fixture,args.batch_size))
+    if set(args.batch_id)-{bid for bid,_ in jobs}:
+        p.error("Unknown --batch-id for the selected batch size")
     sources=[Path(__file__),Path(nav.__file__),Path(remote.__file__),Path(v3.__file__),
              Path(v2.__file__),Path(v1.__file__),Path(rules.__file__),
              Path(gateway_module.__file__),Path(ollama_module.__file__),
@@ -260,6 +267,7 @@ def main():
     config={"fixture":fixture,"contract":contract,"provider":args.provider,"model":args.model,
         "model_revision":args.digest,"ollama_version":args.version,"pi_version":PI_VERSION,
         "thinking":args.thinking if not profile else "off",
+        "submission_wire":args.submission_wire,
         "context":args.context,"input_tokens":args.input_tokens,"output_tokens":args.output_tokens,
         "per_turn":args.per_turn,"tool_calls":args.tool_calls,"max_requests":args.max_requests,
         "document_bytes":args.document_bytes,"seconds":args.seconds,"batch_size":args.batch_size,
@@ -292,6 +300,7 @@ def main():
                     members[m["status"]]=members.get(m["status"],0)+1
         v1.write_json(report_path,{"schema_version":4,"run_id":run_id,"status":"development_unscored",
             "qualification":False,"provider":args.provider,"model":args.model,
+            "submission_wire":args.submission_wire,
             "full_document_pages":len(pages),"outline_sections":len(doc.sections),"caption_count":len(doc.captions),
             "expected_fields":23,"expected_members":56,"expected_batches":len(jobs),"attempted_batches":len(rows),
             "structurally_valid_batches":sum(r["status"]=="structurally_valid" for r in rows),
@@ -300,7 +309,10 @@ def main():
     try:
         new=0
         for bid,questions in jobs:
+            if args.batch_id and bid not in args.batch_id:
+                continue
             if bid in done:
+                print(f"{bid}: cached attempt (use a new workspace for an explicit rerun)",flush=True)
                 continue
             if args.max_new_batches is not None and new>=args.max_new_batches:
                 break
@@ -324,7 +336,11 @@ def main():
         doc.close()
     save()
     print(report_path)
-    return 0 if len(rows)==len(jobs) and all(r["status"]=="structurally_valid" for r in rows) else 1
+    selected=set(args.batch_id) if args.batch_id else {bid for bid,_ in jobs}
+    if args.max_new_batches is not None and not args.batch_id:
+        # Preserve the previous partial-run exit behavior.
+        selected={bid for bid,_ in jobs}
+    return 0 if selected<={r["batch_id"] for r in rows if r["status"]=="structurally_valid"} else 1
 
 
 if __name__=="__main__":

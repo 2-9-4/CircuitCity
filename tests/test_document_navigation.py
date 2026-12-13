@@ -88,3 +88,19 @@ def test_actual_pinned_outline():
 def test_placeholder_is_not_a_proposed_answer():
     a=[{"field_id":"reset","members":{"timing_requirements":{"status":"proposed","value":"null"}}}]
     assert n.reject_text_placeholders(a)[0]["status"]=="insufficient_evidence"
+
+
+def test_json_string_wire_preserves_strict_questionnaire():
+    doc,nav,ctx=fixture()
+    try:
+        schema=nav.registry(submission_wire="json-string").get("submit_result_v1").input_schema
+        assert set(schema["properties"])=={"json_text"}
+        assert schema["properties"]["json_text"]["type"]=="string"
+        valid={"dma":{"implemented_channel_count":{"value":12,"conditions":[],"evidence":["p3l3"]}}}
+        assert n.decode_submission(n.JsonSubmission(json_text=json.dumps(valid)),nav.model).model_dump()==valid
+        for bad in ['{dma: {}}', '{"dma":{} }', '{"dma":{"implemented_channel_count":null},"dma":{}}',
+                    '{"dma":{"implemented_channel_count":{"value":"12","conditions":[],"evidence":["p3l3"]}}}']:
+            with pytest.raises(ToolError,match="SUBMISSION_JSON_INVALID"):
+                n.decode_submission(n.JsonSubmission(json_text=bad),nav.model)
+    finally:
+        doc.close()
