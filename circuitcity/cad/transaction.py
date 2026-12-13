@@ -15,6 +15,7 @@ from typing import Iterator
 from circuitcity.cad.native import KiCadCLI, NativeCheck, Oracle
 from circuitcity.cad.schematic import Patch, apply, electrical_structure, schematic
 from circuitcity.contracts.base import sha256, validate_path
+from circuitcity.parts.library import LibraryCache, check_native_selection
 
 _SUFFIXES = frozenset((".kicad_sch", ".kicad_pro", ".kicad_pcb", ".kicad_sym",
                        ".kicad_mod", ".kicad_dru", ".kicad_wks"))
@@ -144,7 +145,8 @@ def _graphical_only(old: Snapshot, new: Snapshot) -> bool:
 
 
 class Editor:
-    def __init__(self, project: Path, root: str, oracle: Oracle | None = None) -> None:
+    def __init__(self, project: Path, root: str, oracle: Oracle | None = None, *,
+                 library_cache: LibraryCache | None = None) -> None:
         if project.is_symlink() or not project.is_dir():
             raise ValueError("Expected a real project directory")
         self.project = project.resolve()
@@ -152,6 +154,7 @@ class Editor:
         if not self.root.endswith(".kicad_sch"):
             raise ValueError("Expected root schematic")
         self.oracle: Oracle = oracle if oracle is not None else KiCadCLI()
+        self.library_cache = library_cache
 
     @contextmanager
     def _lock(self) -> Iterator[None]:
@@ -191,6 +194,7 @@ class Editor:
                 raise Conflict("Patch target is not in the active hierarchy")
             output = apply(current.get(patch.file).decode("utf-8"), patch).encode("utf-8")
             after = current.replace(patch.file, output)
+            check_native_selection(dict(current.files), dict(after.files), self.library_cache)
             after_check = _check(after, self.root, self.oracle)
             if _scan(self.project).hashes != current.hashes:
                 raise Conflict("Project changed while staging")
@@ -233,6 +237,7 @@ class Editor:
         if plan.after_check.erc_status != "clean" and not accept_erc_violations:
             raise Conflict("Explicit review of ERC violations required")
         with self._lock():
+            check_native_selection(dict(plan.before.files), dict(plan.after.files), self.library_cache)
             self._write(plan.before, plan.after, plan.file)
 
     def rollback(self, plan: Plan) -> None:
