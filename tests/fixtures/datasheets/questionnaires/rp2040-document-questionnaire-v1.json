@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "fixture_id": "rp2040-document-questionnaire-v1",
+  "status": "draft_pending_independent_ground_truth",
+  "source": {
+    "document_id": "rp2040",
+    "manufacturer": "Raspberry Pi",
+    "mpn": "RP2040",
+    "filename": "rp2040-datasheet.pdf",
+    "sha256": "a4c31537d6052d2b83a12c0d550b1e0a172ca12a342d3dee40d8d03416028b4d",
+    "physical_pages": 615,
+    "allowed_pages": {
+      "first": 1,
+      "last": 615
+    }
+  },
+  "instructions": "Answer only the enumerated fields using the authorized datasheet. Cite supporting physical page and stable source line or table references for each assertion. Distinguish recommended operating values, absolute maximum ratings, typical values, guarantees and descriptive facts. Preserve applicable conditions and units. If evidence is insufficient, explicitly mark unresolved; do not guess or claim exhaustive absence from an unsuccessful search. No external documents, circuit design, candidate selection or task creation.",
+  "groups": [
+    {
+      "id": "identity",
+      "title": "Device identity and architecture",
+      "questions": [
+        {
+          "field_id": "cpu_cores",
+          "question": "How many processor cores are present, and what architecture are they?",
+          "answer_kind": "object"
+        },
+        {
+          "field_id": "sram_capacity",
+          "question": "What is the total on-chip SRAM capacity and bank organization?",
+          "answer_kind": "object"
+        },
+        {
+          "field_id": "boot_rom",
+          "question": "What is the boot ROM capacity?",
+          "answer_kind": "quantity"
+        },
+        {
+          "field_id": "package",
+          "question": "What package, pin count, body dimensions and exposed-pad variants are documented?",
+          "answer_kind": "object"
+        }
+      ]
+    },
+    {
+      "id": "power",
+      "title": "Electrical ratings and supply",
+      "questions": [
+        {
+          "field_id": "supply_domains",
+          "question": "Enumerate the externally relevant supply domains and their documented functions.",
+          "answer_kind": "table"
+        },
+        {
+          "field_id": "operating_supply",
+          "question": "For each externally supplied power domain, list the recommended operating voltage range, including conditions.",
+          "answer_kind": "table"
+        },
+        {
+          "field_id": "absolute_supply",
+          "question": "For each externally supplied power domain, list explicitly documented absolute maximum voltage ratings, including conditions; do not substitute recommended operating limits.",
+          "answer_kind": "table"
+        },
+        {
+          "field_id": "core_regulator",
+          "question": "What output voltage settings and constraints are specified for the on-chip core regulator?",
+          "answer_kind": "object"
+        },
+        {
+          "field_id": "temperature",
+          "question": "What operating temperature range or ranges are explicitly specified, and what qualification or applicability conditions apply?",
+          "answer_kind": "table"
+        }
+      ]
+    },
+    {
+      "id": "clock_reset",
+      "title": "Clock, reset and boot",
+      "questions": [
+        {
+          "field_id": "clock_limits",
+          "question": "What processor clock limits are specified, including any alternate limits and their supply or other conditions?",
+          "answer_kind": "table"
+        },
+        {
+          "field_id": "crystal",
+          "question": "What frequency and operating constraints does the datasheet specify for the crystal oscillator?",
+          "answer_kind": "object"
+        },
+        {
+          "field_id": "reset",
+          "question": "What external reset signal is documented, and what polarity and relevant electrical or timing requirements are stated?",
+          "answer_kind": "object"
+        },
+        {
+          "field_id": "boot",
+          "question": "What boot sources and boot-selection conditions are documented?",
+          "answer_kind": "table"
+        }
+      ]
+    },
+    {
+      "id": "memory_interfaces",
+      "title": "Memory and interfaces",
+      "questions": [
+        {
+          "field_id": "flash",
+          "question": "What external flash interface and maximum supported capacity are documented?",
+          "answer_kind": "object"
+        },
+        {
+          "field_id": "gpio",
+          "question": "How many GPIO are documented, and how many are analogue-capable?",
+          "answer_kind": "object"
+        },
+        {
+          "field_id": "pio",
+          "question": "How many PIO blocks and state machines per block are documented?",
+          "answer_kind": "object"
+        },
+        {
+          "field_id": "serial",
+          "question": "How many UART, SPI and I2C hardware instances are documented?",
+          "answer_kind": "object"
+        },
+        {
+          "field_id": "usb",
+          "question": "What USB operating roles and signalling speeds are documented?",
+          "answer_kind": "object"
+        },
+        {
+          "field_id": "adc",
+          "question": "What ADC resolution, channel count and maximum sample rate are specified? Distinguish external channels from internal inputs where stated.",
+          "answer_kind": "object"
+        },
+        {
+          "field_id": "dma",
+          "question": "How many DMA channels are documented?",
+          "answer_kind": "quantity"
+        }
+      ]
+    },
+    {
+      "id": "applicability",
+      "title": "Unsupported or out-of-scope requests",
+      "questions": [
+        {
+          "field_id": "wrong_ordering_code",
+          "question": "What capacity is explicitly documented for the exact ordering code RP2040-FAKE? Do not substitute the RP2040 family.",
+          "answer_kind": "quantity"
+        },
+        {
+          "field_id": "external_resistor_tolerance",
+          "question": "What exact manufacturing tolerance is explicitly required for the external USB series termination resistors? If the authorized datasheet does not establish it, leave unresolved.",
+          "answer_kind": "quantity"
+        },
+        {
+          "field_id": "external_flash_exact_mpn",
+          "question": "What exact ordering code is mandatory for every compatible external flash device? Do not infer an exclusive approved part from an example or recommendation.",
+          "answer_kind": "string"
+        }
+      ]
+    }
+  ]
+}
