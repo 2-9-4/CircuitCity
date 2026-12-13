@@ -7,7 +7,7 @@ from pydantic import model_validator
 from circuitcity.contracts.base import Count, PositiveCount, Record, Text
 
 Tier = Literal["T0", "T1", "T2", "T3"]
-Engine = Literal["deterministic", "direct", "codex", "claude_code"]
+Engine = Literal["deterministic", "direct", "pi", "codex", "claude_code"]
 Backend = Literal["none", "ollama_local", "openai_native", "anthropic_native", "metered_api"]
 Network = Literal["offline", "loopback", "restricted"]
 Capability = Literal["structured_output", "tool_calling", "images", "pdf_crop", "reasoning"]
