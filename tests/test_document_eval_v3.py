@@ -90,3 +90,21 @@ def test_retrieval_keeps_header_with_row():
         spans,_=r.candidate_spans(db,pages,qs,contract,10000)
         assert any(s.page==2 and s.first<=2 and s.last>=23 for s in spans)
         assert not r.candidate_spans(db,pages,qs,contract,1)[0]
+
+
+def test_rating_context_cannot_be_borrowed_from_another_table():
+    pages=[["Absolute maximum ratings",
+            "Domain         Min       Max       Unit",
+            "IOVDD          -0.5      3.63      V",
+            "Recommended operating conditions",
+            "Domain         Min       Max       Unit",
+            "IOVDD          1.8       3.3       V"]]
+    spans=[v2.render_span(1,1,6,pages)]
+    row={"domain":"IOVDD","minimum_v":1.8,"maximum_v":3.3,
+         "conditions":[],"evidence":["p1l6","p1l1"]}
+    spec={"domain":"text","minimum_v":"number?","maximum_v":"number?"}
+    src={"document_id":"test","sha256":"a"*64}
+    with pytest.raises(ValueError,match="SUPPLY_BOUND_COLUMN_NOT_SUPPORTED"):
+        r.evidence_cell(row,spec,"absolute_supply","limits",spans,pages,src)
+    assert r.evidence_cell(row,spec,"operating_supply","ranges",spans,pages,src)
+    assert not list(r.quantities("12 MB/s","mbps"))

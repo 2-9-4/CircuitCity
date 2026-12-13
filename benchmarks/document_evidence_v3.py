@@ -109,6 +109,9 @@ def count_supported(value, text, name):
 
 def quantities(text, expected):
     """Literal number + physical unit, including a range with shared trailing unit."""
+    if expected=="mbps":
+        # MB/s is a byte rate, not the same physical quantity as Mb/s.
+        text=re.sub(r"\b[GMK]?B(?:/s|ps)\b","BYTE_RATE_UNSUPPORTED",text)
     text=norm(text)
     u=UNIT_PATTERNS[expected]
     n=r"[-+]?(?:\d+(?:\.\d+)?|\.\d+)"
@@ -144,9 +147,12 @@ def nearby_context(pages, page, first, spans):
         if SECTION.match(line):
             result.append((i,line))
             break
-        if heading(line) or CAPTION.match(line) or ABSOLUTE.search(line) or OPERATING.search(line):
+        if heading(line):
+            if any(heading(h) for _,h in result):
+                break
             result.append((i,line))
-        if CAPTION.match(line):
+        elif CAPTION.match(line) or ABSOLUTE.search(line) or OPERATING.search(line):
+            result.append((i,line))
             break
     return list(reversed(result))
 
@@ -163,6 +169,8 @@ def table_values(row, header, expected):
         return {}
     unit=None
     for _,val in row_cols:
+        if expected=="mbps" and re.fullmatch(r"[GMK]?B(?:/s|ps)",val):
+            continue
         if re.fullmatch(UNIT_PATTERNS[expected],norm(val)):
             unit=val
     if unit is None:
@@ -233,6 +241,14 @@ def candidate_spans(db,pages,questions,contract,max_bytes,previous=(),recovery=F
     return selected,traces
 
 
+def rating_matches(field, local):
+    # Classification belongs to this row, not a different citation in the cell.
+    labels="\n".join(h for _,h in local)
+    absolute=bool(ABSOLUTE.search(labels))
+    operating=bool(OPERATING.search(labels))
+    return absolute and not operating if field=="absolute_supply" else operating and not absolute
+
+
 def evidence_cell(cell, columns_spec, field, member, spans,pages,source):
     refs=v2.citations(cell["evidence"],spans,pages,source)
     text="\n".join(r["quote"] for r in refs)
@@ -249,7 +265,6 @@ def evidence_cell(cell, columns_spec, field, member, spans,pages,source):
                     context.append((page,j,h))
                 if heading(h):
                     parsed.append((line,h,headings))
-    all_context=text+"\n"+"\n".join(h for _,_,h in context)
     if "domain" in cell and not re.search(r"(?<!\w)"+re.escape(norm(cell["domain"]))+r"(?!\w)",norm(text)):
         raise ValueError("DOMAIN_NOT_IN_CITATION")
     for name,kind in columns_spec.items():
@@ -277,19 +292,18 @@ def evidence_cell(cell, columns_spec, field, member, spans,pages,source):
             {"min":"minimum_","max":"maximum_","nom":"nominal_"}[k])),None)
         if field in ("operating_supply","absolute_supply"):
             # Do not infer limits from a nominal value or regulator setpoint.
-            if field=="absolute_supply" and not ABSOLUTE.search(all_context):
-                raise ValueError("ABSOLUTE_RATING_CONTEXT_REQUIRED")
-            if field=="operating_supply" and bound in ("min","max") and not OPERATING.search(all_context):
-                raise ValueError("OPERATING_RATING_CONTEXT_REQUIRED")
             if field=="operating_supply" and bound=="nom":
-                if not re.search(r"\bnominal\b",norm(text)) or target not in quantities(text,unit):
+                if not any(re.search(r"(?<!\w)"+re.escape(norm(cell["domain"]))+r"(?!\w)",norm(line))
+                           and re.search(r"\bnominal\b",norm(line))
+                           and target in quantities(line,unit) for line in text.splitlines()):
                     raise ValueError("NOMINAL_VALUE_CONTEXT_REQUIRED")
                 continue
             if bound in ("min","max"):
                 if not any(
                     re.search(r"(?<!\w)"+re.escape(norm(cell["domain"]))+r"(?!\w)",norm(line))
                     and table_values(line,h,unit).get(bound)==target
-                    for line,h,_ in parsed
+                    and rating_matches(field, local)
+                    for line,h,local in parsed
                 ):
                     raise ValueError("SUPPLY_BOUND_COLUMN_NOT_SUPPORTED")
                 continue

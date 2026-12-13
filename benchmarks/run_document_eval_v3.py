@@ -123,6 +123,8 @@ def main():
             "structurally_valid_batches":sum(r["status"]=="structurally_valid" for r in rows),
             "field_status_counts":fields,"member_status_counts":counts,"complete":len(rows)==len(jobs),
             "contains_explicit_retries":False,
+            "max_calls_per_batch":config["max_calls_per_batch"],
+            "first_pass_only":args.no_recovery,
             "recovery_batches":sum(len(r["attempts"])>1 for r in rows),
             "inference_calls":sum(len(r["attempts"]) for r in rows),"batches":rows})
 
