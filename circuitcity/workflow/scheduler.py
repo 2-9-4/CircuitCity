@@ -326,6 +326,21 @@ class Scheduler:
                 return Claim(spec, aid, directory, deadline)
             return None
 
+    def validate_claim(self, claim: Claim) -> None:
+        """Check current authoritative attempt identity, revision and lease."""
+        with self._tx() as c:
+            row = self._active(c, claim.spec.task_id, claim.attempt_id, "running")
+            attempt = c.execute("SELECT * FROM workflow_attempts WHERE id=?",
+                                (str(claim.attempt_id),)).fetchone()
+            if (attempt is None or attempt["status"] != "running"
+                    or attempt["deadline"] <= self.clock() or attempt["deadline"] != claim.deadline
+                    or attempt["spec"] != claim.spec.canonical_bytes()
+                    or self._spec(row) != claim.spec
+                    or claim.directory != self.work / str(claim.attempt_id)
+                    or not self._current(c, claim.spec.inputs)
+                    or not self._deps_ready(c, str(claim.spec.task_id))):
+                raise ValueError("Claim is stale or invalid")
+
     def _active(self, c: sqlite3.Connection, task_id: UUID, aid: UUID, status: str) -> sqlite3.Row:
         row = self._task(c, str(task_id))
         if row["status"] != status or row["active_attempt"] != str(aid):

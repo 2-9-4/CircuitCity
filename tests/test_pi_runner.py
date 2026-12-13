@@ -94,12 +94,18 @@ class Harness:
                 return httpx.Response(200, json={"usage": {"prompt_tokens": 50, "completion_tokens": 20}})
             # Deterministic provider supplies three tool calls. Pi owns the loop.
             index = len(self.requests)
-            if index == 1:
+            step = (index-1) % 3 + 1
+            if index == 4:
+                # Only the first user prompt contains this marker; the actual SDK must restore it.
+                users = [m for m in body["messages"] if m["role"] == "user"]
+                assert "remember-session-marker" in json.dumps(users[:-1])
+                assert "remember-session-marker" not in json.dumps(users[-1])
+            if step == 1:
                 name, args = TOOLS[0], self.read
-            elif index == 2:
+            elif step == 2:
                 name, args = TOOLS[1], {"path": "scratch/patch.json",
                     "patch": {"target": self.read, "replacement_text": "updated"}}
-            elif index == 3:
+            elif step == 3:
                 message = next(m for m in reversed(body["messages"]) if m["role"] == "tool")
                 content = message["content"]
                 if isinstance(content, list):
@@ -176,12 +182,21 @@ def call(name, args):
     assert result["ok"], result
     return result["result"]
 read = {"path":task["read_paths"][0],"ref":task["inputs"]["artifacts"][0]}
-assert call("read_artifact_v1",read)["text"] == "original"
+assert call("read_artifact_v1",read)["text"] in ("original", "revised")
 patch = {"path":task["scratch_paths"][0],"patch":{"target":read,"replacement_text":"updated"}}
 a = call("propose_patch_v1",patch)["artifact"]
 if not prompt.startswith("missing"):
     call("submit_result_v1",{"proposal":{"payload":a["ref"],"schema_name":"fixture_patch",
          "payload_schema_version":1,"format":"native_patch"}})
+if cfg.get("persistent") and not prompt.startswith("missing"):
+    from pathlib import Path
+    d = Path(cfg["session_dir"])
+    prev = d / "session-input.jsonl"
+    old = prev.read_text() if prev.exists() else '{"type":"session","id":"fake-pi-session"}\n'
+    new = old + json.dumps({"type":"message","message":{"role":"user","content":prompt}}) + "\n"
+    if prompt.startswith("leak"):
+        new += json.dumps({"type":"message","message":{"role":"user","content":os.environ["CIRCUITCITY_MCP_TOKEN"]}}) + "\n"
+    (d / "session-output.jsonl").write_text(new)
 print(json.dumps({"version":cfg["version"],"ok":True}))
 '''
 

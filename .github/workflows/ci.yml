@@ -52,4 +52,4 @@ jobs:
           node --check pi-worker/worker.mjs
       - name: Real SDK against deterministic local provider (network isolated)
         run: |
-          sudo unshare --net -- bash -c 'ip link set lo up; exec runuser -u "$1" -- env CC_PI_SDK_TEST=1 CC_PI_NODE="$3" "$2" -m pytest tests/test_pi_runner.py -k sdk_fixture' _ "$(id -un)" "$PWD/.venv/bin/python" "$(command -v node)"
+          sudo unshare --net -- bash -c 'ip link set lo up; exec runuser -u "$1" -- env CC_PI_SDK_TEST=1 CC_PI_NODE="$3" "$2" -m pytest tests/test_pi_runner.py tests/test_pi_sessions.py -k sdk_fixture' _ "$(id -un)" "$PWD/.venv/bin/python" "$(command -v node)"

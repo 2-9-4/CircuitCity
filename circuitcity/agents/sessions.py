@@ -11,11 +11,13 @@ import fcntl
 import os
 from pathlib import Path
 import tempfile
+import sys
 import time
 from uuid import UUID, uuid4
 
 from circuitcity.agents.checkpoint import MAX_TRANSCRIPT, PiCheckpoint, read_private, transcript_id
 from circuitcity.agents.pi_runner import PiRunner
+from circuitcity.agents.isolation import BwrapIsolation
 from circuitcity.agents.process import AgentError
 from circuitcity.contracts.base import load_record, sha256
 from circuitcity.contracts.sessions import DecisionMemory, SessionScope, SessionState
@@ -213,8 +215,17 @@ class SessionStore:
             if state.turns >= state.max_turns or (state.transcript is not None
                     and len(state.transcript.encode()) >= MAX_TRANSCRIPT // 2):
                 raise SessionError("SESSION_ROTATION_REQUIRED")
-            if (claim.deadline <= time.time() or runner.broker.scheduler.status(claim.spec.task_id) != "running"):
-                raise SessionError("SESSION_CLAIM_STALE")
+            if isinstance(runner.config.isolation, BwrapIsolation):
+                roots = (*runner.config.isolation.runtime_roots, runner.config.worker_dir,
+                         Path(sys.prefix), Path(__file__).resolve().parents[1],
+                         Path("/usr"), Path("/bin"), Path("/lib"), Path("/lib64"))
+                if any(self.root.is_relative_to(p.resolve()) or p.resolve().is_relative_to(self.root)
+                       for p in roots):
+                    raise SessionError("SESSION_ROOT_OVERLAPS_RUNTIME")
+            try:
+                runner.broker.scheduler.validate_claim(claim)
+            except ValueError:
+                raise SessionError("SESSION_CLAIM_STALE") from None
             # Preserve only memory that is still in the current authorized revision set.
             # Historical decisions remain available to the human in inspect(), not the model.
             current = set(claim.spec.inputs.artifacts)
