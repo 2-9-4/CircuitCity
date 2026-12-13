@@ -349,3 +349,26 @@ requests and 10 tool calls per case. Optional --node, --worker-dir and
 --runtime-root mirror the smoke tool. Results include per-case tool
 provenance and bounded redacted runtime diagnostics. Real model quality
 must be measured locally; the offline broker fixture does not qualify it.
+
+
+### Pi extraction two-call submission
+
+First actual Nemotron/Pi extraction run (operator report, ae538534...):
+6/17 strict correct, 11/17 sealed, 6 missing submissions, five condition-only
+mismatches. All eight submitted positive answers passed the value and evidence
+checks; all three submitted negative answers correctly abstained. This is not
+a pass: the missing submissions and mismatched conditions remain errors.
+
+The previous three-call protocol required the model to copy an artifact UUID,
+SHA-256 and schema metadata into the last call. The two-call protocol reads
+the single granted input with no arguments and submits the typed answer
+directly. The broker derives the immutable references and schema metadata,
+stages and seals the proposal within the same tool transaction. The existing
+scheduler independently checks the same evidence and human review still gates
+eligibility. No tool has filesystem/network/approval capabilities beyond
+the existing scoped artifact operations. New Pi tool schemas and instructions
+create a new run identity; old runs are retained. Per-case broker audit
+includes stable error codes and digests, not raw request bodies. The summary
+reports value+evidence correct and conditions-only mismatches separately
+without weakening strict scoring. Actual condition outputs need inspection
+before changing the reference allowlists.

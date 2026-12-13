@@ -50,16 +50,15 @@ def test_pi_datasheet_broker(tmp_path, line, valid):
     broker = Broker(scheduler, datasheet_registry())
     token = broker.open(claim.attempt_id)
     assert {tool["name"] for tool in broker.list(token)} == set(TOOLS)
-    read = broker.call(token, TOOLS[0], {"path": path, "ref": ref.model_dump(mode="json")})
+    assert not broker.call(token, TOOLS[0], {"path": "other.txt"})["ok"]
+    read = broker.call(token, TOOLS[0], {})
     assert read["ok"] and "[2]  Vmax 12 V at 25 C" in read["result"]["text"]
-    stage = broker.call(token, TOOLS[1], {"value": "12 V", "conditions": "25 C",
-                                       "first_line": line, "last_line": line})
-    assert stage["ok"]
-    sealed = broker.call(token, TOOLS[2], {"proposal": {
-        "payload": stage["result"]["artifact"]["ref"],
-        "schema_name": OP.schema_name, "payload_schema_version": OP.schema_version,
-        "format": "structured_json"}})
+    sealed = broker.call(token, TOOLS[1], {"value": "12 V", "conditions": "25 C",
+                                         "first_line": line, "last_line": line})
     assert sealed["ok"]
+    assert broker.list(token) == []
+    assert not broker.call(token, TOOLS[1], {"value": "", "conditions": "",
+                                             "first_line": 0, "last_line": 0})["ok"]
     proposal, artifacts = broker.submission(claim.attempt_id)
     from datetime import datetime, timezone
     from circuitcity.contracts.tasks import TaskResult, Provenance, Usage
@@ -67,7 +66,7 @@ def test_pi_datasheet_broker(tmp_path, line, valid):
     result = TaskResult(result_id=uuid4(), task_id=tid, task_digest=task.digest(),
         provenance=Provenance(profile=profile, attempt_id=claim.attempt_id, started_at=now,
             finished_at=now, tool_calls=broker.provenance(claim.attempt_id),
-            usage=Usage(input_tokens=4000, output_tokens=200, tool_calls=3, cost_usd_micros=0)),
+            usage=Usage(input_tokens=4000, output_tokens=200, tool_calls=len(broker.provenance(claim.attempt_id)), cost_usd_micros=0)),
         status="proposed", summary="Fixture proposal", proposal=proposal, artifacts=artifacts)
     broker.revoke(claim.attempt_id)
     status = scheduler.complete(result)

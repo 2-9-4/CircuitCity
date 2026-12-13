@@ -233,6 +233,8 @@ def main():
                "tool_calls": [c.model_dump(mode="json") for c in result.provenance.tool_calls]
                              if result is not None else [],
                "diagnostics": list(diagnostics),
+               "tool_audit": list(broker.audit(result.provenance.attempt_id))
+                             if use_pi and result is not None else [],
                **asdict(judged)}
         if status != "running":
             atomic_json(path, row)
@@ -244,6 +246,11 @@ def main():
             print(f"Stopping new inference requests: {stop_code}", flush=True)
     usages = [r["usage"] for r in rows if r["usage"] is not None]
     valid = [r for r in rows if r["proposal"] is not None]
+    # Diagnostic only: a conditions mismatch is still a strict failure.
+    condition_only = [r for r in rows if r["reasons"] == ["wrong_conditions"]
+                      or r["reasons"] == ("wrong_conditions",)]
+    core_positive = [r for r in rows if r["expected_found"] and
+                     (r["correct"] or r in condition_only)]
     summary = {"run_id": run_id, "cases": len(rows), "expected_cases": len(cases),
                "correct": sum(r["correct"] for r in rows),
                "accuracy": sum(r["correct"] for r in rows) / len(rows) if rows else None,
@@ -258,6 +265,9 @@ def main():
                "positive_cases": sum(r["expected_found"] for r in rows),
                "negative_cases": sum(not r["expected_found"] for r in rows),
                "positive_correct": sum(r["expected_found"] and r["correct"] for r in rows),
+               "positive_value_and_evidence_correct": len(core_positive),
+               "condition_only_mismatches": len(condition_only),
+               "missing_submissions": sum(r["failure_code"] == "MISSING_SUBMISSION" for r in rows),
                "negative_correct": sum(not r["expected_found"] and r["correct"] for r in rows),
                "positive_recall": (sum(r["expected_found"] and r["correct"] for r in rows)
                                    / sum(r["expected_found"] for r in rows)

@@ -1,45 +1,61 @@
 """Task-scoped Pi tools for proposing a datasheet fact, never approving one."""
+from pydantic import BaseModel, ConfigDict
+
 from circuitcity.contracts.base import Record
+from circuitcity.contracts.tasks import Proposal
 from circuitcity.parts.extraction import OP, LineProposal, render_source
-from circuitcity.tools.fixtures import ReadRequest, PatchResult, SubmitRequest, SubmitResult, submit
+from circuitcity.tools.fixtures import SubmitResult
 from circuitcity.tools.registry import Registry, ToolContext, ToolError
 
-TOOLS = ("read_datasheet_v1", "propose_datasheet_fact_v1", "submit_result_v1")
+TOOLS = ("read_datasheet_v1", "submit_result_v1")
 INSTRUCTION = (OP.instructions + "\n"
-    "First call read_datasheet_v1 with the exact read path and artifact ref in the task. "
-    "Its text contains the numbered source and question. Then call propose_datasheet_fact_v1 "
-    "with the answer fields value, first_line, last_line and conditions. Do not put the "
-    "answer in prose. Finally call submit_result_v1 with the staged artifact's ref as payload, "
-    "schema_name and payload_schema_version from the task, and format structured_json. "
-    "After successful submission, stop. Neither the proposal nor its submission approves a fact.")
+    "Call read_datasheet_v1 with empty arguments to read the assigned source and question. "
+    "Then call submit_result_v1 directly with value, first_line, last_line and conditions. "
+    "Use the tool even when the answer is absent (empty value, zero lines, empty conditions). "
+    "The host constructs and seals the proposal; do not copy artifact IDs, hashes or schema metadata. "
+    "Do not answer in prose. Stop after successful submission. Submission never approves a fact.")
+
+
+class SourceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
 
 class SourceResult(Record):
     text: str
 
 
-def read_source(ctx: ToolContext, args: ReadRequest) -> SourceResult:
-    data = ctx.read(args.path, args.ref)
-    return SourceResult(text=render_source([{"text": data.decode("utf-8")}]))
-
-
-def stage_fact(ctx: ToolContext, args: LineProposal) -> PatchResult:
+def source_bytes(ctx: ToolContext) -> bytes:
     if ((ctx.spec.operation, ctx.spec.operation_version) != (OP.operation, OP.version)
             or (ctx.spec.payload_schema, ctx.spec.payload_schema_version)
             != (OP.schema_name, OP.schema_version)):
         raise ToolError("SCHEMA_MISMATCH")
-    # Stage the typed decision only. Scheduler checks the evidence separately,
-    # even if the model skipped reading or picked an irrelevant source line.
-    return PatchResult(artifact=ctx.stage(OP.output_path,
-                                        OP.validate(args.model_dump_json().encode())))
+    refs = ctx.spec.inputs.artifacts
+    paths = ctx.spec.grant.read_files
+    if len(refs) != 1 or len(paths) != 1:
+        raise ToolError("READ_DENIED")
+    return ctx.read(paths[0], refs[0])
+
+
+def read_source(ctx: ToolContext, args: SourceRequest) -> SourceResult:
+    return SourceResult(text=render_source([{"text": source_bytes(ctx).decode("utf-8")}]))
+
+
+def submit_fact(ctx: ToolContext, args: LineProposal) -> SubmitResult:
+    # Derive all administrative metadata from the current task. Stage and seal
+    # in one broker transaction, leaving scheduler verification independent.
+    source_bytes(ctx)
+    artifact = ctx.stage(OP.output_path, OP.validate(args.model_dump_json().encode()))
+    proposal = Proposal(payload=artifact.ref, schema_name=OP.schema_name,
+                        payload_schema_version=OP.schema_version, format="structured_json")
+    sealed = ctx.submit(proposal)
+    return SubmitResult(proposal=proposal, artifact=sealed)
 
 
 def datasheet_registry() -> Registry:
     registry = Registry()
-    registry.register(TOOLS[0], "Read the granted numbered datasheet excerpt and question.",
-                      ReadRequest, SourceResult, read_source)
-    registry.register(TOOLS[1], "Stage a proposed fact with source line numbers, or abstain.",
-                      LineProposal, PatchResult, stage_fact)
-    registry.register(TOOLS[2], "Seal the staged proposal; the host verifies it independently.",
-                      SubmitRequest, SubmitResult, submit)
+    registry.register(TOOLS[0], "Read the assigned numbered datasheet excerpt and question; no arguments.",
+                      SourceRequest, SourceResult, read_source)
+    registry.register(TOOLS[1], "Submit the answer value, source line numbers and conditions; "
+                      "empty value and zero lines for an absent answer.",
+                      LineProposal, SubmitResult, submit_fact)
     return registry
