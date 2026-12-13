@@ -60,14 +60,19 @@ class DigitalPort(Port):
     safe_when_off: bool | None = None
     polarity: Literal["active_high", "active_low", "none", "unknown"]
     reset_state: Literal["high", "low", "high_z", "any", "unknown"]
-    # Drivers: guaranteed physical voltage envelope incl. transients.
-    # Inputs: supported operating input envelope, plus absolute maximum.
+    # Open-drain pins may also receive (e.g. I2C SDA). Explicitly classify.
+    receives: bool | None = None
     voltage: Interval | None = None
     absolute: Interval | None = None
     high: Rated | None = None
     low: Rated | None = None
     high_current: Rated | None = None
     low_current: Rated | None = None
+    input_voltage: Interval | None = None
+    input_high: Rated | None = None
+    input_low: Rated | None = None
+    input_high_current: Rated | None = None
+    input_low_current: Rated | None = None
     max_frequency: Rated | None = None
     rise_time: Rated | None = None
 

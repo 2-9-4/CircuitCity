@@ -21,8 +21,8 @@ ensure all required design interfaces are covered.
   refs for the actual KiCad XML and review manifest and checks byte hashes.
 - Power: one active source, aggregate maximum continuous/peak/inrush demand
   versus minimum guaranteed available current. Peak includes inrush and all
-  load maxima are assumed coincident; peak duration is worst simultaneous
-  interval. Supply voltage envelope includes ripple/transients; ripple also
+  load maxima are assumed coincident; peak duration sums one event per load, conservatively covering staggered
+  events. Repeated peaks/recovery and duty-cycle constraints require separate review. Supply voltage envelope includes ripple/transients; ripple also
   separately limited. Ready time is source latest valid time versus earliest
   load enable, referenced to common scenario time zero. Disabled endpoints
   require reviewed safe-when-off assertion. Parallel sources and backfeed
@@ -32,7 +32,8 @@ ensure all required design interfaces are covered.
   and absolute limits, source/sink budgets, polarity, frequency and reset
   states. Open-drain pullup current capacity must account for all released
   sink leakage; rise-time bound is for the entire loaded line, not an inferred
-  RC calculation. High-Z participants are modeled as receiving loads. Reset
+  RC calculation. High-Z participants are modeled as receiving loads. Open-drain endpoints
+  explicitly declare receive capability and separate driver/receiver limits. Reset
   phase requires declared driver and receiver states; tri-state bus
   arbitration, level shifter timing, contention over transitions and
   cross-net sequencing require separate scenarios/review.

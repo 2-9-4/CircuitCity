@@ -10,7 +10,7 @@ from uuid import UUID, NAMESPACE_URL, uuid5
 from circuitcity.cad.native import Netlist, read_netlist
 from circuitcity.contracts.approval import CheckResult
 from circuitcity.contracts.artifacts import ArtifactRef, ArtifactSet, EvidenceRef
-from circuitcity.contracts.base import Record, load_record, sha256
+from circuitcity.contracts.base import Digest, Record, load_record, sha256
 from circuitcity.contracts.electrical import (
     AnalogPort, BusContract, DigitalPort, ElectricalContract, ElectricalReview,
     Interval, NetContract, PowerPort, Rated,
@@ -26,9 +26,9 @@ Qualifier = Literal["min", "max"]
 
 
 class ElectricalReport(Record):
-    contract_digest: str
-    native_digest: str
-    review_digest: str | None
+    contract_digest: Digest
+    native_digest: Digest
+    review_digest: Digest | None
     findings: tuple[Finding, ...]
 
     @property
@@ -146,6 +146,7 @@ class _Check:
         continuous: list[Decimal | None] = []
         peaks: list[Decimal | None] = []
         inrush: list[Decimal | None] = []
+        durations: list[Decimal | None] = []
         for p in loads:
             where = net.name + "/" + p.name
             self.fits(supply, self.interval(p.voltage, "V", where + ".voltage"),
@@ -160,7 +161,7 @@ class _Check:
             inrush.append(surge)
             self.le(steady, peak, where, "INCONSISTENT_PEAK")
             self.le(surge, peak, where, "INCONSISTENT_PEAK")
-            self.le(duration, capacities["peak_duration"], where, "PEAK_DURATION")
+            durations.append(duration)
             self.le(capacities["ripple"], self.val(p.ripple, "V", "max", where + ".ripple",
                     nonnegative=True), where, "POWER_RIPPLE")
             self.le(capacities["ready_time"], self.val(p.ready_time, "s", "min",
@@ -168,6 +169,9 @@ class _Check:
         self.le(self.total(continuous), capacities["continuous"], net.name, "POWER_OVERLOAD")
         self.le(self.total(peaks), capacities["peak"], net.name, "POWER_PEAK_OVERLOAD")
         self.le(self.total(inrush), capacities["inrush"], net.name, "POWER_INRUSH_OVERLOAD")
+        # At most one peak event per load in this declared scenario. Summing
+        # durations conservatively covers staggered as well as coincident peaks.
+        self.le(self.total(durations), capacities["peak_duration"], net.name, "PEAK_DURATION")
 
     def digital(self, net: NetContract, ports: list[DigitalPort]) -> None:
         for p in ports:
@@ -181,7 +185,11 @@ class _Check:
         drivers = [p for p in ports if p.drive == "push_pull"]
         drains = [p for p in ports if p.drive == "open_drain"]
         pullups = [p for p in ports if p.drive == "pullup"]
-        receivers = [p for p in ports if p.drive in ("input", "high_z")]
+        receivers = [p for p in ports if p.drive in ("input", "high_z") or p.receives is True]
+        for p in drains:
+            if p.receives is None:
+                self.fail("UNKNOWN_DIGITAL_DIRECTION", net.name + "/" + p.name,
+                          "Open-drain receive capability must be classified")
         if len(drivers) > 1 or (drivers and (drains or pullups)) or len(pullups) > 1:
             self.fail("DIGITAL_CONTENTION", net.name, "Multiple or incompatible active drivers")
             return
@@ -201,6 +209,11 @@ class _Check:
         lows = [self.val(p.low, "V", "max", net.name + "/" + p.name + ".low")
                 for p in low_drivers]
         low = None if any(v is None for v in lows) else max(v for v in lows if v is not None)
+        if high is not None and low is not None and high <= low:
+            self.fail("INVALID_DRIVER_LEVELS", net.name, "No guaranteed separation of high and low")
+        if swing is not None and ((high is not None and high > swing[1])
+                                  or (low is not None and low < swing[0])):
+            self.fail("INVALID_DRIVER_LEVELS", net.name, "Driver guarantees outside physical envelope")
         high_load: list[Decimal | None] = []
         low_load: list[Decimal | None] = []
         for p in receivers:
@@ -211,19 +224,19 @@ class _Check:
             if (p.polarity != "none" and high_driver.polarity != "none"
                     and p.polarity != high_driver.polarity):
                 self.fail("POLARITY_MISMATCH", where, "Active polarity differs")
-            vih = self.val(p.high, "V", "min", where + ".VIH")
-            vil = self.val(p.low, "V", "max", where + ".VIL")
+            vih = self.val(p.input_high, "V", "min", where + ".VIH")
+            vil = self.val(p.input_low, "V", "max", where + ".VIL")
             self.le(vih, high, where, "LOGIC_HIGH_MARGIN")
             self.le(low, vil, where, "LOGIC_LOW_MARGIN")
             if vih is not None and vil is not None and vil >= vih:
                 self.fail("INVALID_LOGIC_THRESHOLDS", where, "VIL must be less than VIH")
-            self.fits(swing, self.interval(p.voltage, "V", where + ".voltage"),
+            self.fits(swing, self.interval(p.input_voltage, "V", where + ".input_voltage"),
                       where, "DIGITAL_OPERATING_RANGE")
             self.fits(swing, self.interval(p.absolute, "V", where + ".absolute"),
                       where, "DIGITAL_ABSOLUTE_MAX")
-            high_load.append(self.val(p.high_current, "A", "max", where + ".high_current",
+            high_load.append(self.val(p.input_high_current, "A", "max", where + ".input_high_current",
                                       nonnegative=True))
-            low_load.append(self.val(p.low_current, "A", "max", where + ".low_current",
+            low_load.append(self.val(p.input_low_current, "A", "max", where + ".input_low_current",
                                      nonnegative=True))
         if drains:
             # Reviewed pullup equivalent must include worst-case leakage of
@@ -260,7 +273,7 @@ class _Check:
                 if state not in ("high", "low"):
                     self.fail("RESET_STATE_UNKNOWN", net.name, "Reset driver not guaranteed high or low")
             for p in receivers:
-                if p.reset_state not in ("any", state):
+                if p.drive in ("input", "high_z") and p.reset_state not in ("any", state):
                     self.fail("RESET_STATE_MISMATCH", net.name + "/" + p.name,
                               "Reset level does not meet receiver requirement")
 
@@ -331,6 +344,12 @@ class _Check:
             if len(bus.lines) != 2 or any(not any(isinstance(p, DigitalPort) and p.drive == "open_drain"
                     for p in nets[line].ports) for line in bus.lines):
                 self.fail("I2C_DRIVE_TOPOLOGY", where, "Two open-drain lines required")
+            for line in bus.lines:
+                for d in bus.devices:
+                    if not any(isinstance(p, DigitalPort) and p.pin.ref == d.ref and
+                               (p.drive == "input" or (p.drive == "open_drain" and p.receives is True))
+                               for p in nets[line].ports):
+                        self.fail("I2C_DEVICE_UNBOUND", where, f"{d.ref} lacks a receiving endpoint on {line}")
             if bus.topology not in ("point_to_point", "multi_drop"):
                 self.fail("BUS_TOPOLOGY", where, "Unsupported I2C topology")
         elif bus.protocol == "spi":
@@ -470,7 +489,7 @@ def scheduler_checker(native_ref: ArtifactRef, review_ref: ArtifactRef) -> Check
                 path.write_bytes(data[native_ref.artifact_id])
                 native = read_netlist(path)
             return check_electrical(contract, native, review).check_result(inputs)
-        except (ValueError, KeyError, OSError) as exc:
+        except (ValueError, KeyError, OSError, SyntaxError) as exc:
             return CheckResult(check_id=CHECK_ID, implementation_version=CHECK_VERSION,
                                inputs=inputs, status="execution_failed", detail=str(exc))
     return checked
