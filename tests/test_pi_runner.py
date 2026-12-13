@@ -13,7 +13,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from circuitcity.agents.isolation import BwrapIsolation, GatewayUsage, local_gateway, request_body
+from circuitcity.agents.isolation import BwrapIsolation, GatewayUsage, GenerationShape, local_gateway, request_body
 from circuitcity.agents.pi_runner import PI_VERSION, PiConfig, PiRunner, parse_worker
 from circuitcity.agents.process import AgentError
 from circuitcity.contracts.approval import CheckResult
@@ -89,6 +89,7 @@ class Harness:
             self.requests.append(body)
             assert req.url.path == "/v1/chat/completions"
             assert "authorization" not in req.headers
+            assert body["reasoning_effort"] == "none"
             if not sdk:
                 return httpx.Response(200, json={"usage": {"prompt_tokens": 50, "completion_tokens": 20}})
             # Deterministic provider supplies three tool calls. Pi owns the loop.
@@ -231,6 +232,7 @@ def body():
 
 def test_gateway_caps_and_policy():
     assert request_body(body(), MODEL, TOOLS, 20)["max_tokens"] == 20
+    assert request_body(body() | {"reasoning_effort": "high"}, MODEL, TOOLS, 20)["reasoning_effort"] == "none"
     for data in [body() | {"model": "other"}, body() | {"tools": []},
                  body() | {"store": True}, body() | {"tools": [{"type": "web_search"}]},
                  body() | {"messages": [{"role": "user", "content": [{"type": "image_url"}]}]},
@@ -319,3 +321,42 @@ def test_bwrap_mounts_only_selected_user_local_executable(tmp_path):
     binary.chmod(0o600)
     with pytest.raises(AgentError, match="ISOLATION_EXECUTABLE_UNAVAILABLE"):
         isolation.wrap(launch, control, sock, profile())
+
+
+def test_generation_shape_does_not_expose_text_or_arguments():
+    shape = GenerationShape()
+    shape.observe({"choices": [{"delta": {"reasoning": "private-secret", "reasoning_content": "private-secret"},
+                               "finish_reason": None}]})
+    shape.observe({"choices": [{"delta": {"content": "answer", "tool_calls": [
+        {"function": {"name": "private-tool", "arguments": "private-args"}}]}, "finish_reason": "length"}]})
+    d = shape.diagnostic(512)
+    assert d["reasoning_chars"] == 14
+    assert d["content_chars"] == 6
+    assert d["tool_call_fragments"] == 1
+    assert d["finish_reason"] == "length"
+    assert "private" not in json.dumps(d)
+
+
+def test_gateway_reports_length_and_reasoning_without_transcript(tmp_path, monkeypatch):
+    monkeypatch.setattr("circuitcity.agents.isolation.verify_local", lambda *a: None)
+    events = []
+    def upstream(req):
+        assert json.loads(req.content)["reasoning_effort"] == "none"
+        chunks = [
+            {"choices": [{"delta": {"reasoning": "private-reasoning"}, "finish_reason": None}]},
+            {"choices": [{"delta": {}, "finish_reason": "length"}]},
+            {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 20}},
+        ]
+        sse = "".join("data: " + json.dumps(c) + "\n\n" for c in chunks) + "data: [DONE]\n\n"
+        return httpx.Response(200, content=sse, headers={"Content-Type": "text/event-stream"})
+    sock = tmp_path / "gateway.sock"
+    with local_gateway(sock, profile(), "http://127.0.0.1:11434", grants=TOOLS,
+                       input_limit=100, output_limit=100, per_turn=20, max_requests=2,
+                       deadline=time.time()+10, diagnostic=events.append,
+                       transport=httpx.MockTransport(upstream)):
+        with httpx.Client(transport=httpx.HTTPTransport(uds=str(sock))) as c:
+            assert c.post("http://localhost/v1/chat/completions", json=body()).status_code == 200
+    d = next(e for e in events if e["component"] == "pi_generation")
+    assert d["finish_reason"] == "length"
+    assert d["reasoning_chars"] > 0 and d["tool_call_fragments"] == 0
+    assert "private" not in json.dumps(events)

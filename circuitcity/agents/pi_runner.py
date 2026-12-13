@@ -65,7 +65,7 @@ def parse_worker(raw: bytes) -> None:
             raise AgentError("PI_VERSION_OR_RESULT_INVALID")
         if obj.get("ok") is not True:
             code = obj.get("code")
-            allowed = ("PI_TOOL_SET_MISMATCH", "PI_MODEL_UNAVAILABLE", "PI_INFERENCE_FAILED",
+            allowed = ("PI_TOOL_SET_MISMATCH", "PI_MODEL_UNAVAILABLE", "PI_INFERENCE_FAILED", "PI_GENERATION_TRUNCATED",
                        "PI_VERSION_MISMATCH", "PI_BROKER_UNAVAILABLE", "PI_SDK_ERROR")
             raise AgentError(code if code in allowed else "PI_WORKER_FAILED")
     except (ValueError, UnicodeError, TypeError):

@@ -64,7 +64,7 @@ function inlineSchema(schema) {
 
 let session;
 const allowedCodes = new Set(["PI_VERSION_MISMATCH", "PI_TOOL_SET_MISMATCH", "PI_MODEL_UNAVAILABLE",
-  "PI_INFERENCE_FAILED", "PI_BROKER_UNAVAILABLE", "PI_SDK_ERROR"]);
+  "PI_INFERENCE_FAILED", "PI_GENERATION_TRUNCATED", "PI_BROKER_UNAVAILABLE", "PI_SDK_ERROR"]);
 try {
   if (version !== cfg.version) throw new Error("PI_VERSION_MISMATCH");
   const listing = await broker("list");
@@ -116,13 +116,16 @@ try {
   if (JSON.stringify([...session.getActiveToolNames()].sort()) !== JSON.stringify(names))
     throw new Error("PI_TOOL_SET_MISMATCH");
   let inferenceFailed = false;
+  let truncated = false;
   session.subscribe(event => {
-    if (event.type === "message_end" && event.message.role === "assistant" &&
-        ["error", "aborted", "length", "deferred"].includes(event.message.stopReason))
-      inferenceFailed = true;
+    if (event.type === "message_end" && event.message.role === "assistant") {
+      if (event.message.stopReason === "length") truncated = true;
+      if (["error", "aborted", "length", "deferred"].includes(event.message.stopReason))
+        inferenceFailed = true;
+    }
   });
   await session.prompt(cfg.prompt);
-  if (inferenceFailed && !sealed) throw new Error("PI_INFERENCE_FAILED");
+  if (inferenceFailed && !sealed) throw new Error(truncated ? "PI_GENERATION_TRUNCATED" : "PI_INFERENCE_FAILED");
   // The trusted host verifies the actual sealed artifact, not this boolean.
   process.stdout.write(JSON.stringify({ ok: true, version }) + "\n");
 } catch (e) {

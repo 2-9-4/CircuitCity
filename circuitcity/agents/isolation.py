@@ -104,12 +104,54 @@ def request_body(data: Any, model: str, grants: tuple[str, ...], limit: int) -> 
         raise AgentError("GATEWAY_INVALID_LIMIT")
     result = {"model": model, "messages": messages, "tools": tools,
               "max_tokens": min([limit, *requested]), "temperature": 0,
-              "stream": data.get("stream") is True}
+              "stream": data.get("stream") is True,
+              # Pi's reasoning=false model configuration suppresses its own
+              # reasoning_effort field; Ollama must receive an explicit off.
+              "reasoning_effort": "none"}
     if choice is not None:
         result["tool_choice"] = choice
     if result["stream"]:
         result["stream_options"] = {"include_usage": True}
     return result
+
+
+@dataclass
+class GenerationShape:
+    """Bounded diagnostic counters only; never retain model text or arguments."""
+    finish_reason: str | None = None
+    content_chars: int = 0
+    reasoning_chars: int = 0
+    tool_call_fragments: int = 0
+
+    def observe(self, obj: Any) -> None:
+        if not isinstance(obj, dict) or not isinstance(obj.get("choices"), list):
+            return
+        for choice in obj["choices"]:
+            if not isinstance(choice, dict):
+                continue
+            reason = choice.get("finish_reason")
+            if isinstance(reason, str):
+                self.finish_reason = reason if reason in (
+                    "stop", "length", "tool_calls", "function_call", "content_filter") else "other"
+            message = choice.get("delta", choice.get("message"))
+            if not isinstance(message, dict):
+                continue
+            content = message.get("content")
+            if isinstance(content, str):
+                self.content_chars += len(content)
+            # Some Ollama releases return reasoning rather than reasoning_content.
+            self.reasoning_chars += max(
+                (len(message[k]) for k in ("reasoning", "reasoning_content", "thinking")
+                 if isinstance(message.get(k), str)), default=0)
+            calls = message.get("tool_calls")
+            if isinstance(calls, list):
+                self.tool_call_fragments += len(calls)
+
+    def diagnostic(self, cap: int) -> dict[str, Any]:
+        return {"component": "pi_generation", "finish_reason": self.finish_reason,
+                "requested_output_limit": cap, "reasoning_effort": "none",
+                "content_chars": self.content_chars, "reasoning_chars": self.reasoning_chars,
+                "tool_call_fragments": self.tool_call_fragments}
 
 
 @dataclass
@@ -205,6 +247,7 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                             self.end_headers()
                             sent = True
                             observed: Any = None
+                            shape = GenerationShape()
                             size = 0
                             if data["stream"]:
                                 # Count before forwarding final usage; never log transcript bytes.
@@ -220,6 +263,7 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                                             self.wfile.flush()
                                             break
                                         chunk = json.loads(line[5:])
+                                        shape.observe(chunk)
                                         if isinstance(chunk, dict) and chunk.get("usage") is not None:
                                             observed = chunk["usage"]
                                     self.wfile.write(line.encode() + b"\n")
@@ -233,10 +277,13 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                                     if len(buffer) > RESPONSE_LIMIT or time.time() >= deadline:
                                         raise AgentError("GATEWAY_RESPONSE_LIMIT_OR_DEADLINE")
                                 obj = json.loads(buffer)
+                                shape.observe(obj)
                                 observed = obj.get("usage") if isinstance(obj, dict) else None
                                 usage.account(observed, input_limit, output_limit, data["max_tokens"])
                                 self.wfile.write(buffer)
                                 self.wfile.flush()
+                    if diagnostic is not None:
+                        diagnostic(shape.diagnostic(data["max_tokens"]))
                     event("OLLAMA_INFERENCE_COMPLETED", 200)
                 except AgentError as exc:
                     usage.failure = str(exc)
