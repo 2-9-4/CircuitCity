@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run revision-pinned extraction evaluations through the local #5 runner.
+"""Run revision-pinned extraction evaluations through local direct or Pi inference.
 
 Never contacts suppliers, verifies production applicability, or promotes facts.
 """
@@ -10,10 +10,16 @@ from dataclasses import asdict
 import hashlib
 import json
 from pathlib import Path
+import shutil
+import subprocess
 from statistics import median
 from uuid import uuid4, uuid5, NAMESPACE_URL
 
 from circuitcity.agents.runner import DirectRunner, Operations
+from circuitcity.agents.isolation import BwrapIsolation
+from circuitcity.agents.pi_runner import PI_VERSION, PiConfig, PiRunner
+from circuitcity.parts.pi_extraction import INSTRUCTION, TOOLS, datasheet_registry
+from circuitcity.tools.registry import Broker
 from circuitcity.contracts.artifacts import Artifact, ArtifactRef, ArtifactSet
 from circuitcity.contracts.base import sha256
 from circuitcity.contracts.profiles import Capabilities, ExecutionProfile
@@ -43,7 +49,9 @@ GLOBAL_FAILURES = frozenset({
     "EXPLICIT_TOKEN_LIMITS_REQUIRED", "OLLAMA_UNAVAILABLE", "OLLAMA_HTTP_ERROR",
     "OLLAMA_VERSION_CHANGED", "LOCAL_MODEL_NOT_INSTALLED", "MODEL_REVISION_CHANGED",
     "NONLOCAL_OR_UNSUPPORTED_MODEL", "INVALID_MODEL_LIST", "MODEL_IDENTITY_MISMATCH",
-    "UNKNOWN_USAGE", "INVALID_USAGE",
+    "UNKNOWN_USAGE", "INVALID_USAGE", "PI_VERSION_MISMATCH", "PI_MODEL_UNAVAILABLE",
+    "PI_TOOL_SET_MISMATCH", "PI_WORKER_RUNTIME_NOT_MOUNTED", "UNSAFE_RUNTIME_MOUNT",
+    "CONFIG_OR_LAUNCH_FAILED", "PROFILE_OR_BUDGET_NOT_ALLOWED", "ISOLATION_UNAVAILABLE",
 })
 
 
@@ -58,46 +66,94 @@ def print_case(row, *, cached=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True, help="Persistent workspace, reuse on resume")
-    parser.add_argument("--model", required=True)
+    parser.add_argument("--engine", choices=("direct", "pi"), default="direct")
+    parser.add_argument("--model", default="nemotron-3.5-bolt:e4b")
     parser.add_argument("--digest", required=True)
-    parser.add_argument("--version", required=True)
+    parser.add_argument("--version", "--ollama-version", dest="version", required=True)
     parser.add_argument("--endpoint", default="http://127.0.0.1:11434")
     parser.add_argument("--confirm-cloud-disabled", action="store_true", required=True)
     parser.add_argument("--context", type=int, default=8192)
-    parser.add_argument("--input-tokens", type=int, default=6144)
-    parser.add_argument("--output-tokens", type=int, default=512)
+    parser.add_argument("--input-tokens", type=int)
+    parser.add_argument("--output-tokens", type=int)
+    parser.add_argument("--node", type=Path, default=shutil.which("node"))
+    parser.add_argument("--worker-dir", type=Path, default=Path(__file__).resolve().parents[1] / "pi-worker")
+    parser.add_argument("--runtime-root", type=Path, action="append", default=[])
+    parser.add_argument("--per-turn", type=int, default=512)
+    parser.add_argument("--max-requests", type=int, default=12)
+    parser.add_argument("--tool-calls", type=int, default=10)
     parser.add_argument("--seconds", type=int, default=120)
     parser.add_argument("--retry-no-proposal", action="store_true",
                         help="Explicitly retry terminal cases without proposals; retain original records")
     args = parser.parse_args()
 
+    use_pi = args.engine == "pi"
+    if args.input_tokens is None:
+        args.input_tokens = 60000 if use_pi else 6144
+    if args.output_tokens is None:
+        args.output_tokens = 4096 if use_pi else 512
+    runtime = None
+    if use_pi:
+        worker = args.worker_dir.resolve()
+        if not args.node or not (worker / "node_modules/@earendil-works/pi-coding-agent/package.json").is_file():
+            parser.error("Use the installed Node and pinned Pi SDK from benchmarks/run_pi.py")
+        node = Path(args.node).resolve()
+        sdk = json.loads((worker / "node_modules/@earendil-works/pi-coding-agent/package.json").read_text())
+        if sdk["version"] != PI_VERSION:
+            parser.error("Installed Pi SDK does not match the runner pin")
+        runtime = {"sdk_version": PI_VERSION, "node_version": subprocess.check_output(
+                       [str(node), "--version"], text=True).strip(),
+                   "worker_sha256": sha256((worker / "worker.mjs").read_bytes()),
+                   "lock_sha256": sha256((worker / "package-lock.json").read_bytes()),
+                   "per_turn": args.per_turn, "max_requests": args.max_requests,
+                   "runtime_roots": [str(p.resolve()) for p in args.runtime_root],
+                   "tool_calls": args.tool_calls, "instruction": INSTRUCTION,
+                   "tool_schemas": {name: datasheet_registry().get(name).input_schema for name in TOOLS}}
     cases = load_cases(ROOT)
     document_parts = {e['id']: e['mpn'] for e in
                       json.loads((ROOT / 'manifest.json').read_text())['documents']}
-    profile_id = uuid5(NAMESPACE_URL, stable([args.model, args.digest, args.version,
-                                             args.endpoint, args.context]).decode())
-    profile = ExecutionProfile(profile_id=profile_id, engine="direct", engine_version="1",
+    identity = [args.model, args.digest, args.version, args.endpoint, args.context]
+    if use_pi:
+        identity.extend(["pi", runtime])
+    profile_id = uuid5(NAMESPACE_URL, stable(identity).decode())
+    profile = ExecutionProfile(profile_id=profile_id, engine=args.engine,
+        engine_version=PI_VERSION if use_pi else "1",
         backend="ollama_local", backend_version=args.version, model=args.model,
         model_revision=args.digest, auth="none", billing="local_compute", network="loopback",
-        tier="T1", capabilities=Capabilities(structured_output=True, context_tokens=args.context))
-    budget = Budget(wall_seconds=args.seconds, tool_calls=0, context_tokens=args.context,
+        tier="T2" if use_pi else "T1", capabilities=Capabilities(
+            tool_calling=True if use_pi else None, structured_output=None if use_pi else True,
+            context_tokens=args.context))
+    budget = Budget(wall_seconds=args.seconds, tool_calls=args.tool_calls if use_pi else 0, context_tokens=args.context,
                     input_tokens=args.input_tokens, output_tokens=args.output_tokens)
-    backend = OllamaBackend(profile, endpoint=args.endpoint, cloud_disabled=args.confirm_cloud_disabled)
     ops = Operations()
     register_extraction(ops)
-    runner = DirectRunner(backend, ops)
     config = {"profile": profile.model_dump(mode="json"), "budget": budget.model_dump(mode="json"),
               "operation": OP.version, "prompt": OP.instructions, "schema": OP.model.model_json_schema(),
               "checker": CHECK.model_dump(mode="json"), "scoring_version": 3,
               "cases": [{**asdict(case), "excerpt_sha256": sha256(excerpt.encode()),
                          "document_part": document_parts[case.document]}
                         for case, _, excerpt in cases]}
+    if use_pi:
+        config["pi_runtime"] = runtime
     run_id = hashlib.sha256(stable(config)).hexdigest()
     work = args.work.resolve() / run_id
     work.mkdir(parents=True, exist_ok=True)
     atomic_json(work / "config.json", config)
     scheduler = Scheduler(work / "state.sqlite3", work / "attempts", validators=ops.validators(),
                           checkers={(CHECK.check_id, CHECK.implementation_version): check_extraction})
+    diagnostics = []
+    if use_pi:
+        def diagnostic(event):
+            if len(diagnostics) < 128:
+                diagnostics.append(event)
+        broker = Broker(scheduler, datasheet_registry())
+        runner = PiRunner(profile, PiConfig(node, worker,
+            BwrapIsolation(runtime_roots=(*args.runtime_root, worker)), endpoint=args.endpoint,
+            cloud_disabled=args.confirm_cloud_disabled, per_turn=args.per_turn,
+            max_requests=args.max_requests, diagnostic=diagnostic), broker,
+            {(OP.operation, OP.version): INSTRUCTION})
+    else:
+        runner = DirectRunner(OllamaBackend(profile, endpoint=args.endpoint,
+                             cloud_disabled=args.confirm_cloud_disabled), ops)
     scheduler.recover()
     project = uuid5(NAMESPACE_URL, str(work))
     rows = []
@@ -129,10 +185,10 @@ def main():
         task = TaskSpec(task_id=task_id, project_id=project, stage="evaluation",
                         operation=OP.operation, operation_version=OP.version,
                         inputs=ArtifactSet(artifacts=(ref,)),
-                        grant=ToolGrant(task_id=task_id, read_files=(input_path,),
+                        grant=ToolGrant(task_id=task_id, tools=TOOLS if use_pi else (), read_files=(input_path,),
                                         scratch_write_files=(OP.output_path,), network="loopback"),
-                        preferred_profile_id=profile.profile_id, risk="medium", preferred_tier="T1",
-                        required_capabilities=("structured_output",), budget=budget, checks=(CHECK,),
+                        preferred_profile_id=profile.profile_id, risk="medium", preferred_tier=profile.tier,
+                        required_capabilities=("tool_calling",) if use_pi else ("structured_output",), budget=budget, checks=(CHECK,),
                         payload_schema=OP.schema_name, payload_schema_version=OP.schema_version)
         scheduler.enqueue(task)
         status = scheduler.status(task_id)
@@ -143,6 +199,7 @@ def main():
             scheduler.revise(task)
             status = scheduler.status(task_id)
         result = None
+        diagnostics.clear()
         if status == "succeeded":
             result = scheduler.accepted(task_id)
         elif status == "queued":
@@ -173,6 +230,9 @@ def main():
                "decision": decision.model_dump(mode="json") if decision is not None else None,
                "usage": result.provenance.usage.model_dump(mode="json") if result is not None else None,
                "failure_code": result.failure_code if result is not None else None,
+               "tool_calls": [c.model_dump(mode="json") for c in result.provenance.tool_calls]
+                             if result is not None else [],
+               "diagnostics": list(diagnostics),
                **asdict(judged)}
         if status != "running":
             atomic_json(path, row)
@@ -208,7 +268,7 @@ def main():
                "negative_false_assertions": sum(not r["expected_found"] and r["false_assertion"] for r in rows),
                "usage": {key: {"reported": len(vals), "total": sum(vals),
                                "median": median(vals) if vals else None}
-                         for key in ("input_tokens", "output_tokens", "elapsed_ms")
+                         for key in ("input_tokens", "output_tokens", "elapsed_ms", "tool_calls")
                          for vals in [[u[key] for u in usages if u[key] is not None]]},
                "qualification": "benchmark_only_not_production_qualified"}
     atomic_json(work / "report.json", {"summary": summary, "cases": rows})

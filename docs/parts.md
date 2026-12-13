@@ -321,3 +321,31 @@ Other runner operations keep the default input format. Contradictory
 abstentions fail closed. No reference answers changed; positive recall
 and negative accuracy are reported separately. The new protocol gets a
 new run ID. Its actual model performance has not yet been measured.
+
+
+### Pi / Nemotron extraction evaluation
+
+The same pinned ground truth can be evaluated via main's isolated Pi SDK
+runner (T2) or direct Ollama (T1). Pi uses three scoped broker tools: read
+the exact numbered excerpt, stage a typed LineProposal, and seal the result.
+No supplier, filesystem, shell, approval or download tools are granted.
+The identical scheduler evidence check and scorer are used for both engines.
+The per-run identity includes Pi SDK, Node, worker/lock hashes, tool schemas,
+instruction, request limits and model digest; existing direct runs are
+unchanged. No automatic SDK/model installs or unsandboxed fallback.
+
+```sh
+MODEL=nemotron-3.5-bolt:e4b
+DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | jq -r --arg model "$MODEL" '.models[] | select(.name == $model) | .digest')
+VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | jq -r .version)
+python benchmarks/run_datasheet_eval.py --engine pi --work ~/.local/share/circuitcity/evals \
+  --model "$MODEL" --digest "$DIGEST" --version "$VERSION" --confirm-cloud-disabled
+```
+
+Use the same installed worker, Node and Bubblewrap configuration as the
+successful run_pi.py smoke. Defaults are 8192 context, 60000 cumulative
+prompt tokens, 4096 cumulative generated tokens, 512 per turn, 12 inference
+requests and 10 tool calls per case. Optional --node, --worker-dir and
+--runtime-root mirror the smoke tool. Results include per-case tool
+provenance and bounded redacted runtime diagnostics. Real model quality
+must be measured locally; the offline broker fixture does not qualify it.
