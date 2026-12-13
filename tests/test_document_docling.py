@@ -1,5 +1,6 @@
 """No Docling installation, network or model needed for retrieval tests."""
 import sqlite3
+import pytest
 
 from benchmarks import run_document_eval_docling as d
 
@@ -28,3 +29,25 @@ def test_round_robin_retrieval_covers_multiple_questions():
         spans,_,_=d.retrieve(db,md,[[x] for x in md],qs,contract,2000,2)
         assert set(s.page for s in spans) & {1,3}
         assert 2 in [s.page for s in spans]
+
+
+def test_prepare_ranges():
+    assert d.page_ranges(65, 32) == [(1, 32), (33, 64), (65, 65)]
+    with pytest.raises(ValueError):
+        d.page_ranges(65, 0)
+
+
+def test_checkpoint_integrity(tmp_path):
+    path = tmp_path / "chunk.json"
+    data = {"recipe_id": "recipe", "range": [33, 34],
+            "markdown": ["a", "b"], "document": {"pages": {"33": {}, "34": {}}}}
+    d.atomic_json(path, {"data": data, "sha256": d.v1.digest(d.v1.stable(data))})
+    assert d.read_chunk(path, "recipe", 33, 34) == data
+    with pytest.raises(ValueError):
+        d.read_chunk(path, "wrong", 33, 34)
+    with pytest.raises(ValueError):
+        d.read_chunk(path, "recipe", 1, 2)
+    data["markdown"][0] = "changed"
+    d.atomic_json(path, {"data": data, "sha256": "wrong"})
+    with pytest.raises(ValueError):
+        d.read_chunk(path, "recipe", 33, 34)

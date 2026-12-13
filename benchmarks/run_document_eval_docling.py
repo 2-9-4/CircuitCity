@@ -38,10 +38,40 @@ Use [] for no conditions, never [""] or ["[]"].
 """
 
 
-def prepare(pdf, cache, artifacts, device, source):
-    """Cache complete document plus page-level Markdown; no inference model."""
+def atomic_json(path, value):
+    """Publish complete files only; one preparer per cache directory."""
+    tmp = path.with_name(path.name + ".tmp")
+    v1.write_json(tmp, value)
+    tmp.replace(path)
+
+
+def page_ranges(total, size):
+    if min(total, size) < 1:
+        raise ValueError("Page count and chunk size must be positive")
+    return [(first, min(first + size - 1, total))
+            for first in range(1, total + 1, size)]
+
+
+def read_chunk(path, recipe_id, first, last):
+    envelope = json.loads(path.read_text())
+    data = envelope["data"]
+    if (envelope["sha256"] != v1.digest(v1.stable(data))
+            or data["recipe_id"] != recipe_id
+            or data["range"] != [first, last]
+            or len(data["markdown"]) != last - first + 1
+            or not all(isinstance(x, str) for x in data["markdown"])
+            or set(map(int, data["document"]["pages"])) != set(range(first, last + 1))):
+        raise ValueError(f"Invalid Docling checkpoint: {path}")
+    return data
+
+
+def prepare(pdf, cache, artifacts, device, source, *, chunk_pages=32,
+            threads=8, parser_threads=0, layout_batch_size=None,
+            table_batch_size=4, table_mode="accurate", chunk_limit=None):
+    """Bounded page ranges, reusable model pipeline and resumable local cache."""
+    import logging
     from docling.datamodel.base_models import InputFormat, ConversionStatus
-    from docling.datamodel.pipeline_options import PdfPipelineOptions, TableFormerMode
+    from docling.datamodel.pipeline_options import ThreadedPdfPipelineOptions, TableFormerMode
     from docling.datamodel.accelerator_options import AcceleratorOptions, AcceleratorDevice
     from docling.document_converter import DocumentConverter, PdfFormatOption
 
@@ -53,40 +83,119 @@ def prepare(pdf, cache, artifacts, device, source):
     cache.mkdir(parents=True, exist_ok=True)
     if (cache / "manifest.json").exists():
         raise ValueError("Cache already exists; reuse it or select a new directory")
+    layout_batch_size = layout_batch_size if layout_batch_size is not None else (16 if device == "cuda" else 4)
+    if min(chunk_pages, threads, layout_batch_size, table_batch_size) < 1 or parser_threads < 0:
+        raise ValueError("Invalid Docling preparation settings")
+    if chunk_limit is not None and chunk_limit < 1:
+        raise ValueError("Chunk limit must be positive")
+    logging.basicConfig(level=logging.INFO)
     start = time.monotonic()
-    options = PdfPipelineOptions(
-        artifacts_path=artifacts.resolve(), do_ocr=False,
-        do_table_structure=True, enable_remote_services=False,
-        accelerator_options=AcceleratorOptions(
-            num_threads=8, device=AcceleratorDevice.CPU if device == "cpu" else AcceleratorDevice.CUDA),
-    )
-    options.table_structure_options.mode = TableFormerMode.ACCURATE
-    converter = DocumentConverter(format_options={
-        InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
-    conversion = converter.convert(pdf.resolve(), raises_on_error=True)
-    if conversion.status != ConversionStatus.SUCCESS:
-        raise ValueError("Docling did not complete successfully: " + str(conversion.status))
-    doc = conversion.document
+    if device == "cuda":
+        import torch
+        if not torch.cuda.is_available():
+            raise ValueError("CUDA requested but PyTorch cannot access CUDA")
+        print(f"CUDA: {torch.cuda.get_device_name(0)}", flush=True)
     expected = source["physical_pages"]
-    if set(doc.pages) != set(range(1, expected + 1)):
-        raise ValueError("Docling page numbering/count mismatch")
-    markdown = [doc.export_to_markdown(page_no=n, escape_underscores=False)
-                for n in range(1, expected + 1)]
-    v1.write_json(cache / "document.json", doc.export_to_dict())
-    v1.write_json(cache / "pages.json", markdown)
-    manifest = {
-        "source": source, "docling": version("docling"), "docling_core": version("docling-core"),
-        "device": device, "ocr": False, "table_mode": "accurate",
-        "physical_pages": expected, "empty_markdown_pages": [
-            n for n, page in enumerate(markdown, 1) if not page.strip()],
-        "tables": len(doc.tables), "pictures": len(doc.pictures),
-        "markdown_sha256": v1.digest(v1.stable(markdown)),
-        "document_sha256": v1.digest((cache / "document.json").read_bytes()),
+    recipe = {
+        "cache_format": 2, "source": source,
+        "docling": version("docling"), "docling_core": version("docling-core"),
+        "docling_parse": version("docling-parse"), "torch": version("torch"),
+        "device": device, "ocr": False, "table_mode": table_mode,
+        "chunk_pages": chunk_pages, "threads": threads,
+        "parser_threads": parser_threads, "layout_batch_size": layout_batch_size,
+        "table_batch_size": table_batch_size, "physical_pages": expected,
         "artifact_files": {str(p.relative_to(artifacts)): v1.digest(p.read_bytes())
                            for p in sorted(artifacts.rglob("*")) if p.is_file()},
+        "preparer_sha256": v1.digest(Path(__file__).read_bytes()),
+    }
+    recipe_id = v1.digest(v1.stable(recipe))
+    recipe_path = cache / "prepare-recipe.json"
+    if recipe_path.exists():
+        if json.loads(recipe_path.read_text()) != recipe:
+            raise ValueError("Preparation recipe changed; use a new cache directory")
+    else:
+        if any(cache.iterdir()):
+            raise ValueError("Nonempty cache without a preparation recipe; use a new directory")
+        atomic_json(recipe_path, recipe)
+    options = ThreadedPdfPipelineOptions(
+        artifacts_path=artifacts.resolve(), do_ocr=False,
+        do_table_structure=True, enable_remote_services=False,
+        layout_batch_size=layout_batch_size, table_batch_size=table_batch_size,
+        accelerator_options=AcceleratorOptions(
+            num_threads=threads, device=AcceleratorDevice.CPU if device == "cpu" else AcceleratorDevice.CUDA),
+    )
+    options.table_structure_options.mode = (TableFormerMode.ACCURATE
+                                            if table_mode == "accurate" else TableFormerMode.FAST)
+    backend_kwargs = {}
+    if parser_threads:
+        try:
+            from docling.datamodel.backend_options import ThreadedDoclingParseBackendOptions
+        except ImportError as exc:
+            raise ValueError("Installed Docling lacks threaded parser options; upgrade or omit --parser-threads") from exc
+        if "backend_options" not in PdfFormatOption.model_fields:
+            raise ValueError("Installed Docling lacks PdfFormatOption.backend_options")
+        backend_kwargs["backend_options"] = ThreadedDoclingParseBackendOptions(
+            parser_threads=parser_threads)
+    converter = None
+    markdown, chunks = [], []
+    tables = pictures = new_chunks = 0
+    total_conversion_ms = total_export_ms = 0
+    for first, last in page_ranges(expected, chunk_pages):
+        path = cache / f"chunk-{first:04d}-{last:04d}.json"
+        if path.exists():
+            data = read_chunk(path, recipe_id, first, last)
+            print(f"Pages {first}-{last}/{expected}: checkpoint reused", flush=True)
+        else:
+            if chunk_limit is not None and new_chunks >= chunk_limit:
+                print(f"Paused after {new_chunks} new chunks; rerun the same command to resume", flush=True)
+                return None
+            if converter is None:
+                converter = DocumentConverter(format_options={
+                    InputFormat.PDF: PdfFormatOption(pipeline_options=options, **backend_kwargs)})
+            print(f"Pages {first}-{last}/{expected}: converting", flush=True)
+            t = time.monotonic()
+            conversion = converter.convert(pdf.resolve(), page_range=(first, last), raises_on_error=True)
+            if conversion.status != ConversionStatus.SUCCESS:
+                raise ValueError("Docling did not complete successfully: " + str(conversion.status))
+            doc = conversion.document
+            if set(doc.pages) != set(range(first, last + 1)):
+                raise ValueError(f"Docling physical page numbering/count mismatch for {first}-{last}")
+            conversion_ms = round((time.monotonic() - t) * 1000)
+            print(f"Pages {first}-{last}: conversion {conversion_ms/1000:.2f}s; exporting Markdown", flush=True)
+            t = time.monotonic()
+            md = [doc.export_to_markdown(page_no=n, escape_underscores=False)
+                  for n in range(first, last + 1)]
+            export_ms = round((time.monotonic() - t) * 1000)
+            data = {"recipe_id": recipe_id, "range": [first, last],
+                    "document": doc.export_to_dict(), "markdown": md,
+                    "tables": len(doc.tables), "pictures": len(doc.pictures),
+                    "conversion_ms": conversion_ms, "export_ms": export_ms}
+            atomic_json(path, {"data": data, "sha256": v1.digest(v1.stable(data))})
+            new_chunks += 1
+            print(f"Pages {first}-{last}: Markdown {export_ms/1000:.2f}s; checkpoint saved", flush=True)
+            del conversion, doc
+        markdown.extend(data["markdown"])
+        tables += data["tables"]
+        pictures += data["pictures"]
+        total_conversion_ms += data["conversion_ms"]
+        total_export_ms += data["export_ms"]
+        chunks.append({"file": path.name, "range": [first, last],
+                       "sha256": v1.digest(path.read_bytes()),
+                       "conversion_ms": data["conversion_ms"], "export_ms": data["export_ms"]})
+        del data
+    # Retain absolute provenance in independent DoclingDocuments.
+    atomic_json(cache / "document.json", {"cache_format": 2, "recipe_id": recipe_id, "chunks": chunks})
+    atomic_json(cache / "pages.json", markdown)
+    manifest = {
+        **recipe, "recipe_id": recipe_id, "empty_markdown_pages": [
+            n for n, page in enumerate(markdown, 1) if not page.strip()],
+        "tables": tables, "pictures": pictures,
+        "markdown_sha256": v1.digest(v1.stable(markdown)),
+        "document_sha256": v1.digest((cache / "document.json").read_bytes()),
+        "conversion_ms": total_conversion_ms, "export_ms": total_export_ms,
         "elapsed_ms": round((time.monotonic() - start) * 1000),
     }
-    v1.write_json(cache / "manifest.json", manifest)
+    atomic_json(cache / "manifest.json", manifest)
     return manifest
 
 
@@ -98,6 +207,17 @@ def load_cache(cache, source):
             or v1.digest(v1.stable(markdown)) != manifest["markdown_sha256"]
             or v1.digest((cache / "document.json").read_bytes()) != manifest["document_sha256"]):
         raise ValueError("Docling cache source/content mismatch")
+    if manifest.get("cache_format") == 2:
+        chunk_index = json.loads((cache / "document.json").read_text())
+        ranges = page_ranges(source["physical_pages"], manifest["chunk_pages"])
+        if (chunk_index["cache_format"] != 2 or chunk_index["recipe_id"] != manifest["recipe_id"]
+                or len(chunk_index["chunks"]) != len(ranges)):
+            raise ValueError("Invalid Docling chunk index")
+        for entry, (first, last) in zip(chunk_index["chunks"], ranges):
+            name = f"chunk-{first:04d}-{last:04d}.json"
+            if (entry["file"] != name or entry["range"] != [first, last]
+                    or v1.digest((cache / name).read_bytes()) != entry["sha256"]):
+                raise ValueError("Docling chunk content mismatch")
     return manifest, markdown
 
 
@@ -212,6 +332,13 @@ def main():
     p.add_argument("--artifacts", type=Path)
     p.add_argument("--prepare-only", action="store_true")
     p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    p.add_argument("--chunk-pages", type=int, default=32)
+    p.add_argument("--threads", type=int, default=8)
+    p.add_argument("--parser-threads", type=int, default=0, help="0 uses Docling default")
+    p.add_argument("--layout-batch-size", type=int, help="default 16 CUDA / 4 CPU")
+    p.add_argument("--table-batch-size", type=int, default=4)
+    p.add_argument("--table-mode", choices=("accurate", "fast"), default="accurate")
+    p.add_argument("--prepare-chunk-limit", type=int, help="stop after N new checkpoints")
     p.add_argument("--pdf", type=Path, default=v1.ROOT / "pdfs/rp2040-datasheet.pdf")
     p.add_argument("--work", type=Path)
     p.add_argument("--model")
@@ -235,8 +362,13 @@ def main():
     if v1.digest(raw) != source["sha256"]:
         p.error("Exact pinned public RP2040 PDF required")
     if args.prepare_only:
-        manifest = prepare(args.pdf, args.cache, args.artifacts, args.device, source)
-        print(json.dumps(manifest, indent=2), flush=True)
+        manifest = prepare(args.pdf, args.cache, args.artifacts, args.device, source,
+                           chunk_pages=args.chunk_pages, threads=args.threads,
+                           parser_threads=args.parser_threads, layout_batch_size=args.layout_batch_size,
+                           table_batch_size=args.table_batch_size, table_mode=args.table_mode,
+                           chunk_limit=args.prepare_chunk_limit)
+        if manifest is not None:
+            print(json.dumps(manifest, indent=2), flush=True)
         return 0
     if not (args.work and args.model and args.digest and args.version and args.confirm_cloud_disabled):
         p.error("Inference requires work/model/digest/version/--confirm-cloud-disabled")

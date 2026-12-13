@@ -22,9 +22,32 @@ disabled. The cache is deliberately outside the repository.
 Use --device cuda if desired after freeing GPU memory. Keep the cache path for
 all later experiments. The manifest records the pinned source, installed
 Docling versions, model artifact hashes, conversion time and output hashes.
-The complete Docling JSON (with item provenance) and per-page Markdown are
-saved. No page images or OCR in this experiment. Tables are preserved as
-Markdown; figures are placeholders. Cross-page table merging is not added.
+Preparation now processes 32 physical pages per range using one reusable converter.
+Each range logs conversion and Markdown export separately and atomically saves
+a checksummed checkpoint containing the Docling JSON with absolute provenance.
+Rerun with the same settings and cache directory to resume; only unfinished
+ranges are converted. A recipe mismatch fails closed. Use one preparer per cache.
+The completed document.json is a chunk index, not a single DoclingDocument.
+The pages.json contract is unchanged; old complete caches remain readable.
+No page images or OCR in this experiment. Tables are preserved as Markdown;
+figures are placeholders. Cross-page structure, including headings or tables,
+may differ at range boundaries; this is a separate benchmark recipe.
+
+For a short CUDA timing test using already downloaded models:
+
+    python -m benchmarks.run_document_eval_docling --prepare-only \
+      --cache "$CACHE/parsed-v2" --artifacts "$CACHE/models" --device cuda \
+      --chunk-pages 32 --layout-batch-size 16 --prepare-chunk-limit 2
+
+Remove --prepare-chunk-limit to finish the same cache. No inference is possible
+until the complete manifest is written. --threads controls model CPU threads;
+--parser-threads 8 explicitly sets native parser concurrency on newer Docling
+releases (omit it on older releases). --layout-batch-size controls GPU layout
+batching, --table-batch-size controls table-stage batching, and --table-mode
+fast trades table quality for speed. Use separate caches when changing settings.
+CUDA availability is checked, but CPU postprocessing remains. Timings include
+cold model initialization in the first range; manifest conversion_ms/export_ms
+are cumulative across checkpoints, elapsed_ms is the final invocation only.
 
 ## Compare local models
 
