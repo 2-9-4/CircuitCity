@@ -283,10 +283,39 @@ def test_bwrap_policy(tmp_path):
     control.mkdir()
     sock = tmp_path / "socket" / "broker.sock"
     sock.parent.mkdir()
-    config = PiConfig(Path("/usr/bin/node"), WORKER,
+    config = PiConfig(Path(sys.executable).resolve(), WORKER,
         BwrapIsolation(executable=Path(sys.executable), runtime_roots=(WORKER,)), cloud_disabled=True)
     launch = build_launch(config, control, sock, "secret", MODEL, 8192, 512, "fixture", TOOLS)
     wrapped = config.isolation.wrap(launch, control, sock, profile())
     assert "--unshare-all" in wrapped.argv
     assert "--share-net" not in wrapped.argv
     assert "secret" not in " ".join(wrapped.argv)
+
+
+def test_bwrap_mounts_only_selected_user_local_executable(tmp_path):
+    from circuitcity.agents.pi_runner import build_launch
+    install = tmp_path / "user-runtime" / "bin"
+    install.mkdir(parents=True)
+    binary = install / "node"
+    binary.write_bytes(b"fixture executable")
+    binary.chmod(0o700)
+    (install.parent / "private-config").write_text("private")
+    shim = tmp_path / "node-shim"
+    shim.symlink_to(binary)
+    control = tmp_path / "control"
+    control.mkdir()
+    sock = tmp_path / "socket" / "broker.sock"
+    sock.parent.mkdir()
+    isolation = BwrapIsolation(executable=Path(sys.executable), runtime_roots=(WORKER,))
+    config = PiConfig(shim, WORKER, isolation, cloud_disabled=True)
+    launch = build_launch(config, control, sock, "secret", MODEL, 8192, 512, "fixture", TOOLS)
+    wrapped = isolation.wrap(launch, control, sock, profile())
+    argv = wrapped.argv
+    mounts = [(argv[i+1], argv[i+2]) for i, arg in enumerate(argv) if arg == "--ro-bind"]
+    assert (str(binary), str(binary)) in mounts
+    assert not any(src in (str(install), str(install.parent), str(tmp_path)) for src, _ in mounts)
+    assert argv[-2] == str(binary)
+    assert str(shim) not in argv
+    binary.chmod(0o600)
+    with pytest.raises(AgentError, match="ISOLATION_EXECUTABLE_UNAVAILABLE"):
+        isolation.wrap(launch, control, sock, profile())

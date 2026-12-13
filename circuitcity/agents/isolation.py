@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
 import json
+import os
 from pathlib import Path
 import socketserver
 import sys
@@ -298,14 +299,23 @@ class BwrapIsolation:
             if not root.exists() or control.is_relative_to(root) or socket.is_relative_to(root):
                 raise AgentError("UNSAFE_RUNTIME_MOUNT")
             args += ["--ro-bind", str(root), str(root)]
-        # Fail with an actionable code before running the CLI if its installation is not mounted.
+        # Mount only the selected executable, not its installation directory or home.
+        # Node installed via nvm, fnm, asdf or a standalone tarball works without
+        # exposing adjacent files. Extra non-system shared libraries still need
+        # explicit read-only runtime roots.
         executable = Path(launch.argv[0]).resolve()
-        if not executable.is_relative_to(Path("/usr")) and not any(
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            raise AgentError("ISOLATION_EXECUTABLE_UNAVAILABLE")
+        system_roots = (Path("/usr"), Path("/bin"), Path("/lib"), Path("/lib64"))
+        if not any(executable.is_relative_to(root) for root in system_roots) and not any(
                 executable.is_relative_to(root.resolve()) for root in roots):
-            raise AgentError("ISOLATION_CLI_RUNTIME_NOT_MOUNTED")
+            if (executable.is_relative_to(control.resolve())
+                    or executable.is_relative_to(socket.parent.resolve())):
+                raise AgentError("UNSAFE_RUNTIME_MOUNT")
+            args += ["--ro-bind", str(executable), str(executable)]
         args += ["--bind", str(control), str(control),
                  "--ro-bind", str(socket.parent), str(socket.parent),
                  "--chdir", str(launch.cwd), "--"]
         # The stdlib relay and CLI live inside the new network namespace.
-        args += [sys.executable, "-m", "circuitcity.agents.netrelay", *launch.argv]
+        args += [sys.executable, "-m", "circuitcity.agents.netrelay", str(executable), *launch.argv[1:]]
         return Launch(tuple(args), env, launch.cwd, launch.prompt)

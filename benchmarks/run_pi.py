@@ -52,7 +52,8 @@ def main():
     parser.add_argument("--endpoint", default="http://127.0.0.1:11434")
     parser.add_argument("--node", type=Path, default=shutil.which("node"))
     parser.add_argument("--worker-dir", type=Path, default=Path(__file__).resolve().parents[1] / "pi-worker")
-    parser.add_argument("--runtime-root", type=Path, action="append", default=[])
+    parser.add_argument("--runtime-root", type=Path, action="append", default=[],
+                        help="Extra trusted read-only runtime dependencies; Node executable is mounted automatically")
     parser.add_argument("--context", type=int, default=8192)
     parser.add_argument("--input-tokens", type=int, default=60000)
     parser.add_argument("--output-tokens", type=int, default=4096)
