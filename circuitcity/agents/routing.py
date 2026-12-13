@@ -6,7 +6,10 @@ import asyncio
 from uuid import UUID
 
 from circuitcity.agents.runner import Runner
+from circuitcity.agents.pi_runner import PiRunner
+from circuitcity.agents.sessions import SessionStore
 from circuitcity.contracts.approval import CheckSet
+from circuitcity.contracts.artifacts import ArtifactSet
 from circuitcity.contracts.base import load_record
 from circuitcity.contracts.profiles import ExecutionProfile
 from circuitcity.contracts.routing import (ExecutionRecipe, Mode, Qualification, RouteChoice,
@@ -124,13 +127,6 @@ class Router:
                 # Local-first: no API billing. Measure total elapsed per correct result,
                 # including failed cases; use tier as primary policy, cost within tier.
                 rank = (RANK[p.tier], Fraction(elapsed, q.evidence.correct), recipe.digest())
-            try:
-                request.check_profile(p)
-            except ValueError:
-                # The request's context budget is a ceiling, not a minimum capacity.
-                # Recheck the actual narrowed task below, including all other gates.
-                if p.capabilities.context_tokens is None:
-                    continue
             eligible.append((rank, reg))
         choices: list[RouteChoice] = []
         profiles: set[UUID] = set()
@@ -170,8 +166,6 @@ class Router:
 
     def register(self, plan: RoutePlan) -> None:
         self._verify_plan(plan)
-        if plan.mode != "ephemeral":
-            raise RoutingError("RESUMED_ROUTE_REQUIRES_SESSION_STORE")
         with self.scheduler._tx() as c:
             tid = str(plan.request.task_id)
             row = c.execute("SELECT plan FROM routing_plans WHERE task_id=?", (tid,)).fetchone()
@@ -183,8 +177,8 @@ class Router:
             if c.execute("SELECT 1 FROM workflow_tasks WHERE id=?", (tid,)).fetchone():
                 raise RoutingError("ROUTE_TASK_ALREADY_EXISTS")
             self.scheduler._enqueue(c, plan.choices[0].task, None, False)
-            c.execute("INSERT INTO routing_plans(task_id,plan,position) VALUES(?,?,0)",
-                      (tid, plan.canonical_bytes()))
+            c.execute("INSERT INTO routing_plans(task_id,plan,position,cache_key) VALUES(?,?,0,?)",
+                      (tid, plan.canonical_bytes(), plan.cache_key()))
 
     def load(self, task_id: UUID) -> RoutePlan:
         with self.scheduler._tx() as c:
@@ -192,6 +186,26 @@ class Router:
             if row is None:
                 raise RoutingError("ROUTE_NOT_REGISTERED")
             return load_record(RoutePlan, row["plan"])
+
+    def cached(self, plan: RoutePlan) -> TaskResult | None:
+        """Explicit lookup, never a cloned result or automatic approval.
+
+        Resumed calls depend on opaque history and must not use this cache.
+        Human-approval tasks are not reused across logical task identities.
+        """
+        self._verify_plan(plan)
+        if plan.mode != "ephemeral" or plan.request.risk == "high":
+            return None
+        with self.scheduler._tx() as c:
+            rows = c.execute("""SELECT t.* FROM routing_plans r JOIN workflow_tasks t ON t.id=r.task_id
+                WHERE r.cache_key=? AND t.status='succeeded' AND t.approval_required=0
+                ORDER BY t.rowid DESC""", (plan.cache_key(),))
+            for row in rows:
+                if (self.scheduler._current(c, plan.request.inputs)
+                        and self.scheduler._deps_ready(c, row["id"])
+                        and self.scheduler._current(c, load_record(ArtifactSet, row["accepted_artifacts"]))):
+                    return load_record(TaskResult, row["accepted_result"])
+        return None
 
     def _advance(self, plan: RoutePlan) -> tuple[str, int]:
         with self.scheduler._tx() as c:
@@ -221,22 +235,26 @@ class Router:
             except ValueError:
                 return status, pos
             quality = (attempt["status"] == "failed" and result.failure_code in QUALITY_FAILURES)
-            if attempt["status"] == "rejected" and attempt["checks"] is not None:
+            repair = attempt["status"] == "rejected"
+            if repair and attempt["checks"] is not None:
                 checks = load_record(CheckSet, attempt["checks"]).checks
-                quality = (any(ch.status == "violations" for ch in checks)
+                quality = (row["repair_count"] < plan.request.retry.repair_attempts
+                           and any(ch.status == "violations" for ch in checks)
                            and all(ch.status in ("passed", "violations") for ch in checks))
             if not quality:
                 return status, pos
             new = plan.choices[pos+1].task
             # Same logical task; keep generation, attempt count and all original
             # dependency/approval gates. No revise() (which resets attempt counts).
-            c.execute("UPDATE workflow_tasks SET spec=?,active_attempt=NULL WHERE id=?",
-                      (new.canonical_bytes(), tid))
+            c.execute("UPDATE workflow_tasks SET spec=?,active_attempt=NULL,repair_count=repair_count+? WHERE id=?",
+                      (new.canonical_bytes(), int(repair), tid))
             c.execute("UPDATE routing_plans SET position=? WHERE task_id=?", (pos+1, tid))
             self.scheduler._state(c, tid, "queued", "qualified route escalation after quality failure")
             return "queued", pos+1
 
     async def execute(self, plan: RoutePlan, cancel: asyncio.Event | None = None) -> RouteOutcome:
+        if plan.mode != "ephemeral":
+            raise RoutingError("RESUMED_ROUTE_REQUIRES_SESSION_STORE")
         self.register(plan)
         last: TaskResult | None = None
         while True:
@@ -249,12 +267,15 @@ class Router:
                 return RouteOutcome(status, self.scheduler.accepted(plan.request.task_id), last is None)
             if status != "queued":
                 return RouteOutcome(status, last)
-            claim = self.scheduler.claim(task_id=plan.request.task_id)
+            claim = self.scheduler.claim(task_id=plan.request.task_id, route_digest=plan.digest())
             if claim is None:
                 return RouteOutcome(self.scheduler.status(plan.request.task_id), last)
-            choice = plan.choices[pos]
-            if claim.spec != choice.task:
+            # A competing host may have advanced the plan between status and claim.
+            # Dispatch using the exact claimed spec rather than a stale position.
+            pos = next((i for i, c in enumerate(plan.choices) if c.task == claim.spec), -1)
+            if pos < 0:
                 raise RoutingError("ROUTE_CLAIM_CHANGED")
+            choice = plan.choices[pos]
             reg = self.registrations[choice.recipe.digest()]
             if reg.runner.profile != choice.recipe.profile:
                 raise RoutingError("ROUTE_RUNNER_CHANGED")
@@ -269,3 +290,29 @@ class Router:
             status = self.scheduler.complete(last)
             if status != "failed":
                 return RouteOutcome(status, last)
+
+
+    async def execute_session(self, plan: RoutePlan, store: SessionStore, identity: UUID,
+                              generation: int, cancel: asyncio.Event | None = None) -> RouteOutcome:
+        """An explicitly selected persistent session uses a single qualified recipe.
+
+        No automatic fallback, transcript migration or cross-task cache reuse.
+        SessionStore alone owns checkpoint commit and independent acceptance.
+        """
+        if plan.mode != "resumed" or len(plan.choices) != 1:
+            raise RoutingError("ROUTE_SESSION_MODE_REQUIRED")
+        choice = plan.choices[0]
+        reg = self.registrations.get(choice.recipe.digest())
+        if reg is None or not isinstance(reg.runner, PiRunner):
+            raise RoutingError("ROUTE_SESSION_RUNNER_REQUIRED")
+        state = store.inspect(identity)
+        if state.generation != generation or state.scope.profile_digest != choice.recipe.profile.digest():
+            raise RoutingError("ROUTE_SESSION_IDENTITY_CHANGED")
+        self.register(plan)
+        if cancel is not None and cancel.is_set():
+            return RouteOutcome("cancelled", None)
+        claim = self.scheduler.claim(task_id=plan.request.task_id, route_digest=plan.digest())
+        if claim is None:
+            return RouteOutcome(self.scheduler.status(plan.request.task_id), None)
+        turn = await store.run(identity, generation, reg.runner, claim, cancel)
+        return RouteOutcome(turn.status, turn.result)

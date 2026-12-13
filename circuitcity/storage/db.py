@@ -81,8 +81,9 @@ MIGRATIONS: dict[Store, tuple[tuple[str, ...], ...]] = {
     ), (
         """CREATE TABLE routing_plans (
             task_id TEXT PRIMARY KEY REFERENCES workflow_tasks(id),
-            plan BLOB NOT NULL, position INTEGER NOT NULL DEFAULT 0
+            plan BLOB NOT NULL, position INTEGER NOT NULL DEFAULT 0, cache_key TEXT NOT NULL
         )""",
+        "CREATE INDEX routing_cache_key ON routing_plans(cache_key)",
     )),
     "knowledge": ((
         "CREATE TABLE knowledge_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",

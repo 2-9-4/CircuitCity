@@ -1,10 +1,11 @@
 """Versioned execution recipes and independently scored qualification evidence."""
+import json
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from circuitcity.contracts.base import Count, Digest, PositiveCount, Record, RelativePath, Text
+from circuitcity.contracts.base import Digest, PositiveCount, Record, RelativePath, Text, sha256
 from circuitcity.contracts.profiles import Capability, ExecutionProfile
 from circuitcity.contracts.tasks import Budget, CheckSpec, TaskSpec, Usage
 
@@ -121,7 +122,9 @@ class BenchmarkEvidence(Record):
 
     def total(self, field: str) -> int | None:
         values = [getattr(t.usage, field) if t.usage is not None else None for t in self.trials]
-        return sum(values) if all(type(v) is int for v in values) else None
+        if not all(type(v) is int for v in values):
+            return None
+        return sum(int(v) for v in values)
 
 
 class Qualification(Record):
@@ -186,6 +189,14 @@ class RoutePlan(Record):
     override: UUID | None = None
 
     def cache_key(self) -> str:
-        # No cross-project or cross-task cloning. Include exact input refs, grants,
-        # prerequisites, recipe/prompt/runtime, qualification evidence and policy.
-        return self.digest()
+        """Content identity for explicitly looking up an existing accepted task.
+
+        Task UUID is not semantic content. Do not clone a result to a different
+        task; callers may explicitly depend on the original accepted task instead.
+        """
+        data = self.model_dump(mode="json")
+        for task in (data["request"], *(c["task"] for c in data["choices"])):
+            del task["task_id"]
+            del task["grant"]["task_id"]
+        return sha256(json.dumps(data, sort_keys=True, separators=(",", ":"),
+                                 ensure_ascii=False, allow_nan=False).encode())
