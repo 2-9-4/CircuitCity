@@ -289,7 +289,7 @@ class Navigation:
 
     def registry(self):
         r=Registry()
-        r.register(TOOLS[0],"Read chapter-level table of contents; call first.",Empty,Reply,self.contents)
+        r.register(TOOLS[0],"Read chapter-level table of contents (also in initial task).",Empty,Reply,self.contents)
         r.register(TOOLS[1],"Get a section's child headings and table/figure captions; paginate with offset.",SectionRequest,Reply,self.section)
         r.register(TOOLS[2],"Read physical page lines within the selected section; use first_page from outline.",ReadSectionRequest,Reply,self.read_section)
         r.register(TOOLS[3],"Read bounded layout text around a table caption by ID; use read_page for continuation.",TableRequest,Reply,self.table)

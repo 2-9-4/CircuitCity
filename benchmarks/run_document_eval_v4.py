@@ -34,7 +34,8 @@ from circuitcity.workflow.scheduler import Scheduler
 v1=v3.v1
 v2=v3.v2
 INSTRUCTION=v3.SYSTEM+"""
-Start by calling get_contents_v1. Use get_section_v1 for relevant headings and
+Start with the supplied chapter-level contents; get_contents_v1 can repeat it.
+Use get_section_v1 for relevant headings and
 table captions, then read_section_v1, read_table_v1 or read_page_v1 for actual
 text. search_document_v1 is a navigation aid, not evidence. Follow referenced
 sections where needed. Read the actual numbered lines before citing them.
@@ -83,12 +84,15 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
         with ExitStack() as stack:
             control=Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="cc-pi-doc-",dir="/tmp")))
             socket=stack.enter_context(host_bridge(broker))
-            iso=BwrapIsolation(runtime_roots=(args.worker_dir,*args.runtime_root))
+            roots=(args.worker_dir,*args.runtime_root)
+            if any(sch.db.is_relative_to(root) or sch.work.is_relative_to(root) for root in roots):
+                raise AgentError("UNSAFE_RUNTIME_MOUNT")
+            iso=BwrapIsolation(runtime_roots=roots)
             conf=PiConfig(args.node,args.worker_dir,iso,cloud_disabled=profile is not None,
                           per_turn=args.per_turn,max_requests=args.max_requests)
             prompt=INSTRUCTION+"\n"+json.dumps({
                 "part":source["mpn"],"document_id":source["document_id"],
-                "questions":questions,
+                "contents":doc.children(None),"questions":questions,
                 "requested_members":{q["field_id"]:contract["fields"][q["field_id"]]["members"] for q in questions}},
                 ensure_ascii=False)
             launch=build_launch(conf,control,socket,token,args.model,args.context,args.per_turn,
@@ -112,7 +116,7 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
                 cfg.update(benchmarkProvider="openai-codex",thinking=args.thinking,
                     maxRequests=args.max_requests,inputLimit=args.input_tokens,outputLimit=args.output_tokens)
                 env=dict(launch.env,HTTP_PROXY="http://127.0.0.1:11434",HTTPS_PROXY="http://127.0.0.1:11434",
-                         NODE_USE_ENV_PROXY="1")
+                         NODE_USE_ENV_PROXY="1",PI_TELEMETRY="0")
                 launch=replace(launch,env=env,prompt=json.dumps(cfg).encode())
                 wrapped=iso.wrap_document_benchmark_proxy(launch,control,socket)
             out=asyncio.run(execute(wrapped,max(0,claim.deadline-time.time()),None,
@@ -268,6 +272,8 @@ def main():
     if cp.exists() and json.loads(cp.read_text())!=config:
         p.error("Run configuration differs")
     v1.write_json(cp,config)
+    v1.write_json(run/"outline.json",{"source":source,"sections":[{**s.describe(),"parent":s.parent} for s in doc.sections.values()],
+                                      "captions":list(doc.captions.values())})
     report_path=run/"report.json"
     rows=json.loads(report_path.read_text())["batches"] if report_path.exists() else []
     done={row["batch_id"] for row in rows}

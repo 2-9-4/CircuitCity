@@ -99,3 +99,46 @@ python -m benchmarks.run_document_eval_v3 --work "$WORK" --model "$MODEL" --dige
 ```
 
 Send report.json and config.json. Reuse exact options and workspace to resume completed batches. The batch checkpoint is written after both passes; interrupting a batch before its checkpoint can replay it. Do not interpret populated members as verified facts. The evaluation is still unscored.
+
+
+## V4 hierarchical navigation: Pi and Luna baseline
+
+V4 is a separate development runner, not a new production routing profile. The host builds an immutable outline from numbered body headings (physical page/line IDs, not printed TOC page guesses), indexes table/figure captions and FTS passages once per run, and supplies top-level chapter headings in the task. The Pi SDK selects sections and reads actual text through the existing capability broker. It cannot browse arbitrary paths, create tasks, access the network as a tool, or change the fixed questionnaire or 56-member schema. A search hit, outline heading or caption alone does not authorize a citation; only actual returned read ranges do. The complete outline is exported as outline.json. Tables use layout-preserving text around captions, not visual understanding or a full PDF table parser. Continuations are accessible by physical page reads. The index is rebuilt on resume; persistent revision-keyed indexing and image crops remain future work. V3 checking is reused; literal null-like textual placeholders are rejected. No independent gold key or semantic accuracy score yet.
+
+Two paths share the same Pi worker, tools, schema, document and default budgets:
+
+- Ollama local: existing pinned GGUF preflight, loopback-only model gateway, no cloud fallback; Pi reasoning off as in earlier Pi tests (unlike V3 direct thinking-on).
+- Codex subscription: exact `openai-codex/gpt-6-luna` with low thinking, explicit `--confirm-remote-public-datasheet`, exact pinned public RP2040 source, private operator-specified Pi OAuth auth.json. Only the Codex OAuth entry is copied to a short-lived isolated worker home. No other credentials, API-key fallback, workspace mounts or unrestricted tools. Native Pi provider handles OAuth and SSE. Same Bwrap network namespace, with host-side TLS CONNECT proxy allowing only chatgpt.com:443 and auth.openai.com:443. Because TLS stays end-to-end, the proxy cannot inspect request paths or enforce provider token/spending caps; trusted SDK selection and post-message usage checks plus wall, call, byte and tool limits constrain the experiment. Account quota/credits and immutable remote model revision are unknown; this is not qualified routing. If OAuth/catalog or proxy compatibility fails, stop rather than weaken the boundary. No actual remote inference in CI.
+
+Default 3 questions per batch (10 batches), 16k declared context, 150k aggregate input, 12k aggregate output, up to 4096 output per request, 14 broker calls including submission, 16 model requests, 30k navigation response bytes, 240s per batch. The local gateway enforces cumulative usage post-request; remote SDK limits are checked after generation and can overshoot a token threshold by one response. Provider context/credit limits and reasoning effort are not identical across models. Both are development proposals, not accepted facts; all scheduler leases are revoked/cancelled, no accepted production TaskResult is recorded.
+
+### Run local comparison
+
+```bash
+WORK=$(mktemp -d /tmp/circuitcity-document-v4.XXXXXXXX)
+MODEL=nemotron-3.5-bolt:e4b
+VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | python -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | python -c 'import json,sys; print(next(m["digest"] for m in json.load(sys.stdin)["models"] if m["name"]==sys.argv[1]))' "$MODEL")
+python -m benchmarks.run_document_eval_v4 --provider ollama --work "$WORK" --model "$MODEL" --digest "$DIGEST" \
+  --version "$VERSION" --confirm-cloud-disabled --max-new-batches 1
+```
+
+### Run GPT-6 Luna
+
+Requires Node supporting NODE_USE_ENV_PROXY (Node 24 recommended), pinned Pi dependencies and a fresh Codex OAuth login. Use a dedicated Pi credential directory under /tmp, not Codex CLI auth.json or an API key. From repository root:
+
+```bash
+npm ci --prefix pi-worker --ignore-scripts --no-audit --no-fund
+PI_BIN="$PWD/pi-worker/node_modules/.bin/pi"
+PI_AUTH=$(mktemp -d /tmp/circuitcity-pi-auth.XXXXXXXX)
+(cd "$PI_AUTH" && PI_CODING_AGENT_DIR="$PI_AUTH" "$PI_BIN")
+# In Pi: /login, select OpenAI Codex, complete browser login, then /exit.
+# Do not paste tokens into chat. The file must be private (0600).
+chmod 600 "$PI_AUTH/auth.json"
+WORK_REMOTE=$(mktemp -d /tmp/circuitcity-document-luna.XXXXXXXX)
+python -m benchmarks.run_document_eval_v4 --provider codex --work "$WORK_REMOTE" \
+  --model gpt-6-luna --auth-file "$PI_AUTH/auth.json" --thinking low \
+  --confirm-remote-public-datasheet --max-new-batches 1
+```
+
+First inspect the one-batch smoke (partial run exits nonzero). Continue either run with exactly the same options except remove --max-new-batches 1. Completed batches remain cached. A noncheckpointed batch from an interrupted run is deliberately not replayed silently; use a new workspace for an explicit replay. Keep credentials out of uploaded reports; provide report.json, config.json, and optionally outline.json only. The auth directory is separate from the reports and should be removed when no longer needed. The operator must verify subscription usage in Codex independently. The remote model catalog entry and account entitlement must be confirmed by a real local operator run, not inferred from SDK availability.

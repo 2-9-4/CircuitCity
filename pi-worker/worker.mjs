@@ -128,7 +128,8 @@ try {
   ({ session } = await createAgentSession({
     cwd: process.cwd(), agentDir, model, modelRuntime, thinkingLevel: remote ? cfg.thinking : "off",
     resourceLoader, sessionManager: manager,
-    settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } }),
+    settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false },
+      ...(remote ? { transport: "sse" } : {}) }),
     tools: names, customTools
   }));
   if (JSON.stringify([...session.getActiveToolNames()].sort()) !== JSON.stringify(names))

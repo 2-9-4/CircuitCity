@@ -1,0 +1,86 @@
+"""Real pinned Pi SDK + fake local provider, using the V4 broker and tool loop."""
+from contextlib import contextmanager
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from benchmarks import run_document_eval_v4 as v4
+from benchmarks import document_navigation as nav
+from circuitcity.agents.isolation import local_gateway
+from circuitcity.contracts.profiles import Capabilities, ExecutionProfile
+
+WORKER=Path(__file__).resolve().parents[1]/"pi-worker"
+
+
+@pytest.mark.skipif(os.environ.get("CC_PI_SDK_TEST")!="1",reason="requires pinned Pi SDK")
+def test_document_sdk_fixture(tmp_path,monkeypatch):
+    # Only CI's disconnected test namespace uses this boundary.
+    class Boundary:
+        def __init__(self,**kwargs):
+            pass
+        def wrap(self,launch,control,socket,profile):
+            return replace(launch,argv=(sys.executable,"-m","circuitcity.agents.netrelay",*launch.argv))
+    monkeypatch.setattr(v4,"BwrapIsolation",Boundary)
+    monkeypatch.setattr(v4,"verify_local",lambda *a:None)
+    monkeypatch.setattr("circuitcity.agents.isolation.verify_local",lambda *a:None)
+    calls=[]
+    payloads=[
+        ("get_section_v1",{"section_id":"1"}),
+        ("read_section_v1",{"section_id":"1.1","page":2,"first_line":3,"max_lines":1}),
+        ("submit_result_v1",{"dma":{"implemented_channel_count":{
+            "value":12,"conditions":[],"evidence":["p2l3"]}}})
+    ]
+    def respond(req):
+        body=json.loads(req.content)
+        assert body["model"]=="fixture:4b"
+        assert {t["function"]["name"] for t in body["tools"]}==set(nav.TOOLS)
+        assert "authorization" not in req.headers
+        step=len(calls)
+        calls.append(body)
+        name,args=payloads[step]
+        if step==0:
+            assert "Introduction" in json.dumps(body["messages"])
+        if step==2:
+            assert "12 DMA channels" in json.dumps(body["messages"])
+        common={"id":"fixture","object":"chat.completion.chunk","created":1,"model":"fixture:4b"}
+        chunks=[
+            dict(common,choices=[{"index":0,"delta":{"role":"assistant","tool_calls":[{
+                "index":0,"id":f"call_{step}","type":"function","function":{"name":name,"arguments":json.dumps(args)}}]},
+                "finish_reason":None}]),
+            dict(common,choices=[{"index":0,"delta":{},"finish_reason":"tool_calls"}]),
+            dict(common,choices=[],usage={"prompt_tokens":50,"completion_tokens":20,"total_tokens":70}),
+        ]
+        wire="".join("data: "+json.dumps(c)+"\n\n" for c in chunks)+"data: [DONE]\n\n"
+        return httpx.Response(200,headers={"content-type":"text/event-stream"},content=wire.encode())
+    @contextmanager
+    def gateway(*args,**kwargs):
+        with local_gateway(*args,**kwargs,transport=httpx.MockTransport(respond)) as u:
+            yield u
+    monkeypatch.setattr(v4,"local_gateway",gateway)
+    args=SimpleNamespace(node=Path(os.environ["CC_PI_NODE"]).resolve(),worker_dir=WORKER,
+        runtime_root=[],model="fixture:4b",context=8192,input_tokens=20000,output_tokens=2048,
+        per_turn=512,tool_calls=8,max_requests=8,document_bytes=12000,seconds=30)
+    profile=ExecutionProfile(profile_id=uuid4(),engine="pi",engine_version=v4.PI_VERSION,
+        backend="ollama_local",backend_version="fixture",model=args.model,model_revision="a"*64,
+        auth="none",billing="local_compute",network="loopback",tier="T2",
+        capabilities=Capabilities(tool_calling=True,context_tokens=args.context))
+    doc=nav.Document([["Contents"],["Chapter 1. Introduction","1.1. DMA","12 DMA channels"]])
+    contract=json.loads(v4.v3.CONTRACT.read_text())
+    try:
+        result=v4.batch(args,doc,{"mpn":"fixture","document_id":"fixture","sha256":"a"*64},
+                         [{"field_id":"dma","question":"Implemented DMA channels?"}],contract,
+                         profile,None,tmp_path/"batch")
+        assert result["status"]=="structurally_valid",result
+        assert result["answers"][0]["members"]["implemented_channel_count"]["value"]==12
+        assert result["usage"]["requests"]==3
+        assert len(calls)==3
+        assert [x["tool"] for x in result["navigation"]]==["get_section_v1","read_section_v1"]
+    finally:
+        doc.close()
