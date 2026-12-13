@@ -202,10 +202,10 @@ def main():
     scheduler = Scheduler(work / "state.sqlite3", work / "attempts", validators=ops.validators(),
                           checkers={(CHECK.check_id, CHECK.implementation_version): check_extraction})
     diagnostics = []
+    def diagnostic(event):
+        if len(diagnostics) < 128:
+            diagnostics.append(event)
     if use_pi:
-        def diagnostic(event):
-            if len(diagnostics) < 128:
-                diagnostics.append(event)
         broker = Broker(scheduler, datasheet_registry())
         runner = PiRunner(profile, PiConfig(node, worker,
             BwrapIsolation(runtime_roots=(*args.runtime_root, worker)), endpoint=args.endpoint,
@@ -214,7 +214,7 @@ def main():
             {(OP.operation, OP.version): INSTRUCTION})
     else:
         runner = DirectRunner(OllamaBackend(profile, endpoint=args.endpoint,
-                             cloud_disabled=args.confirm_cloud_disabled), ops)
+                             cloud_disabled=args.confirm_cloud_disabled, diagnostic=diagnostic), ops)
     scheduler.recover()
     project = uuid5(NAMESPACE_URL, str(work))
     rows = []
@@ -306,6 +306,10 @@ def main():
             atomic_json(path, row)
         rows.append(row)
         print_case(row)
+        if not use_pi and row["failure_code"]:
+            for event in diagnostics:
+                if event.get("component") in ("direct_ollama", "direct_generation"):
+                    print("  " + json.dumps(event, sort_keys=True), flush=True)
         if row["failure_code"] == "OLLAMA_UPSTREAM_HTTP_ERROR":
             for event in diagnostics:
                 if event.get("code") == "OLLAMA_UPSTREAM_HTTP_ERROR":

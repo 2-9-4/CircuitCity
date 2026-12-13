@@ -105,3 +105,10 @@ for MODEL in nemotron-3.5-bolt:e4b LiquidAI/lfm2.5-2.6b:q4_k_m; do
 done
 python benchmarks/compare_routes.py "$WORK"/*/report.json --out "$WORK/comparison.json"
 ```
+
+
+### v5 transport troubleshooting
+
+Operator's initial v5 tests did not yield a usable qualification comparison: Nemotron returned HTTP 500 at native chat; LFM mostly returned INCOMPLETE_GENERATION. GPU snapshot: RTX 4060 8188 MiB total, 3400 MiB used, 96% utilization, Ollama runner 2016 MiB. This establishes active GPU use, not full model residency, OOM, or an electrical extraction error. The prior v4 successes remain historical evidence.
+
+Direct inference now emits bounded diagnostic events: coarse HTTP error category (memory/grammar/CUDA/runner/context/unsupported thinking/unknown), generation done reason, requested output cap, returned token counts and character counts only. No server error text, prompts or hidden reasoning are retained. Failed-generation counts are diagnostic observations, not newly authoritative scheduler usage. The native API schema, thinking-off setting and extraction instructions are unchanged. Because the adapter/evaluator fingerprints changed, use a fresh directory. Try one new case per model before a complete run. For LFM, a 2048-token output budget is a separate recipe from the prior 512-token attempt; 6144 input plus 2048 output fits the 8192 context envelope. Inspect `ollama ps` and the local daemon journal for exact HTTP 500 causes, which coarse diagnostics cannot establish. Do not auto-retry or lower qualification thresholds.
