@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from collections import Counter, deque
+from collections import Counter
 from contextlib import closing
-from importlib.metadata import version
 import json
-import os
 from pathlib import Path
 import sqlite3
-import subprocess
 import sys
 import time
 from uuid import NAMESPACE_URL, uuid5
@@ -183,7 +180,9 @@ def main():
                 row["usage"] = row["calls"][0]["usage"]
                 row["initial_answers"] = row["answers"]
                 if args.deterministic:
-                    t0 = retrieval.deterministic_supply(questions,contract,spans,pages,source)
+                    domains = [d["domain"] for a in row["answers"] if a["field_id"]=="supply_domains"
+                               for d in a["members"]["domains"].get("value") or []]
+                    t0 = retrieval.deterministic_supply(questions,contract,spans,pages,source,domains)
                     row["deterministic_candidates"] = t0
                     # Merge only non-conflicting additions; keep LLM baseline.
                     row["answers"],row["deterministic_changes"] = rules.merge_recovery(

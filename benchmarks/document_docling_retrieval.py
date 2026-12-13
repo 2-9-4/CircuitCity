@@ -55,9 +55,8 @@ def map_row(cells, lines):
     parts = [normalized(c) for c in cells if c.strip()]
     if len(parts) < 2 or not any(re.search(r"[a-z]", c) for c in parts):
         return None
-    pattern = r"(?<!\w)" + r"\s+".join(re.escape(c) for c in parts) + r"(?!\w)"
-    matches = [i for i, line in enumerate(lines, 1)
-               if re.search(pattern, normalized(line))]
+    target = " ".join(parts)
+    matches = [i for i, line in enumerate(lines, 1) if normalized(line) == target]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -189,13 +188,14 @@ def retrieve(db, passages, pages, questions, contract, max_bytes, max_pages, pre
     return sorted(selected,key=lambda s:(s.page,s.first)), render(selected,hints), traces
 
 
-def deterministic_supply(questions, contract, spans, pages, source):
+def deterministic_supply(questions, contract, spans, pages, source, discovered_domains=()):
     """Narrow T0 candidates: explicit Symbol/Minimum/Maximum/Units columns.
     Skip comments, footnotes, ambiguous columns, conflicting duplicate rows.
     These are proposals screened by exactly the same validator, not approved facts.
     """
     raw = {q["field_id"]: dict.fromkeys(contract["fields"][q["field_id"]]["members"])
            for q in questions}
+    known = {rules.norm(domain) for domain in discovered_domains}
     for field, member in (("operating_supply","ranges"), ("absolute_supply","limits")):
         if field not in raw:
             continue
@@ -228,6 +228,9 @@ def deterministic_supply(questions, contract, spans, pages, source):
                     mapped[x] = (label.casefold(),val)
                 domain = mapped.get(symbols[0], ("",""))[1]
                 if not re.fullmatch(r"[A-Z][A-Z0-9_]*",domain):
+                    continue
+                parameter = " ".join(val for label,val in mapped.values() if label == "parameter")
+                if rules.norm(domain) not in known and not re.search(r"\bsupply\s+voltage\b|\bpower\s+supply\b",parameter,re.I):
                     continue
                 if any(label not in {"parameter","symbol","minimum","min","maximum","max","units","typical","typ"}
                        for label,_ in mapped.values()):

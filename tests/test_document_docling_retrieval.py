@@ -41,3 +41,22 @@ def test_neighbor_respects_page_cap():
         assert {s.page for s in spans}=={1,2}
         spans,_,_=r.retrieve(db,passages,pages,qs,contract,1000,1)
         assert {s.page for s in spans}=={1}
+
+
+def test_deterministic_explicit_supply_only():
+    from benchmarks import run_document_eval_v2 as v2
+    def fmt(*cells):
+        return "".join(f"{x:<16}" for x in cells).rstrip()
+    lines=["Recommended operating conditions",
+           fmt("Parameter","Symbol","Minimum","Maximum","Units","Comment"),
+           fmt("Supply voltage","VDD","1.8","3.3","V"),
+           fmt("Input voltage","VIL","0.1","0.2","V"),
+           fmt("Supply voltage","VCC","1.8","3.3","V","conditional")]
+    pages=[lines]
+    spans=[v2.render_span(1,1,len(lines),pages)]
+    qs=[{"field_id":"operating_supply","question":"Supply voltage"}]
+    spec={"fields":{"operating_supply":{"members":{"ranges":{"rows":{
+        "domain":"text","minimum_v":"number?","maximum_v":"number?","nominal_v":"number?"
+    },"key":["domain"],"require_any":["minimum_v","maximum_v","nominal_v"]}}}}}
+    answers=r.deterministic_supply(qs,spec,spans,pages,{"document_id":"fixture","sha256":"a"*64})
+    assert [x["domain"] for x in answers[0]["members"]["ranges"]["value"]]==["VDD"]
