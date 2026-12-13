@@ -401,3 +401,19 @@ reject ambiguous matching tiers (the #11 draft already requires exactly one).
 The benchmark counts groups with repeated starts, including exact duplicates.
 Existing schema-v1 snapshots remain readable; explicitly reimport to produce a
 v2 snapshot. Other invalid numeric price data still fails closed atomically.
+
+### Catalog import performance (schema v3)
+
+Operator full-scale v2 benchmark: 5,980,372 components; 333.55 s import;
+3,761,291,264 bytes retained source; 10,533,064,704 bytes index; 176 repeated
+assembly price starts; median category queries 352–910 ms. Zero network.
+Schema v3 batches inserts, caches bounded exact string normalization, builds
+secondary indexes after data load, and adds category/LCSc ordering index
+plus ANALYZE. These are targeted optimizations, not measured speedup claims.
+Refresh now checks for an already published matching snapshot after a
+consistent source backup/hash, before indexing. Ordinary searches use an
+existing snapshot without any copy/rebuild. Benchmark progress goes to stderr
+and phase timestamps go into JSON, with two common passive query probes.
+Old snapshots remain readable, and no schema-v3 rebuild is automatic.
+Reimporting v2 data creates a separate v3 snapshot; allow ample disk space
+for both and temporary index sorting. No automatic deletion of history.
