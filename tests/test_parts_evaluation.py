@@ -136,6 +136,26 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys, fa
     recipe = ExecutionRecipe.model_validate(assessment["recipe"])
     assert not evidence.first_attempt_only
     assert not policy.qualifies(recipe,Qualification(evidence=evidence,reviewer_id="test",rationale="test"))
+    assert assessment["failures"] == []
+    # The comparison reconstructs diagnostic evidence for strict mismatches;
+    # it must not downgrade them or trust the report's stored reason labels.
+    original = report.read_text()
+    altered = json.loads(original)
+    row = altered["cases"][0]
+    row["decision"]["conditions"] = "85 C"
+    row["proposal"]["conditions"] = "85 C"
+    row["correct"] = False
+    row["reasons"] = ["fabricated_reason"]
+    report.write_text(json.dumps(altered))
+    diagnosed = compare.assess(report,policy,corpus=tmp_path)
+    assert diagnosed["incorrect_accepted"] == 1
+    assert diagnosed["condition_only_mismatches"] == 1
+    assert diagnosed["failure_reasons"] == {"wrong_conditions":1}
+    failed = diagnosed["failures"][0]
+    assert failed["expected_conditions"] == ["25 C"]
+    assert failed["proposal"]["conditions"] == "85 C"
+    assert failed["incorrectly_accepted"]
+    report.write_text(original)
     # Independently recompute correctness rather than trusting a report summary.
     bad = json.loads(report.read_text())
     bad["cases"][0]["correct"] = False

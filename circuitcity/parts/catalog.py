@@ -1,9 +1,11 @@
 """Versioned jlcparts source-db-v2 snapshots and offline parametric search."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from decimal import Decimal
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -16,7 +18,7 @@ from uuid import uuid4
 
 from circuitcity.storage.workspace import default_knowledge_root
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 PREFIX = {"": 0, "p": -12, "n": -9, "u": -6, "m": -3, "k": 3,
           "K": 3, "M": 6, "G": 9, "T": 12, "f": -15}
 UNITS = {"Ω": "ohm", "Ω": "ohm", "Ohm": "ohm", "ohms": "ohm",
@@ -134,16 +136,20 @@ CREATE TABLE parts(
     preferred INTEGER NOT NULL, assembly_stock INTEGER NOT NULL,
     fetched_at INTEGER NOT NULL, datasheet TEXT NOT NULL, last_on_stock INTEGER NOT NULL
 );
-CREATE INDEX identity_idx ON parts(manufacturer, mpn);
-CREATE INDEX category_idx ON parts(category, subcategory, package);
 CREATE TABLE attrs(lcsc TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL,
     raw TEXT NOT NULL, unit TEXT, value TEXT, sort_key TEXT,
     PRIMARY KEY(lcsc, source, name));
-CREATE INDEX numeric_idx ON attrs(source, name, unit, sort_key, lcsc);
 CREATE TABLE prices(lcsc TEXT NOT NULL, channel TEXT NOT NULL, qty_from INTEGER NOT NULL,
-    qty_to INTEGER, usd TEXT NOT NULL, PRIMARY KEY(lcsc, channel, qty_from));
+    qty_to INTEGER, usd TEXT NOT NULL);
 CREATE TABLE retail(lcsc TEXT PRIMARY KEY, stock INTEGER, observed_at TEXT NOT NULL,
     source_url TEXT NOT NULL);
+"""
+SECONDARY_INDEXES = """
+CREATE INDEX identity_idx ON parts(manufacturer, mpn);
+CREATE INDEX category_idx ON parts(category, subcategory, package);
+CREATE INDEX category_order_idx ON parts(category, lcsc, present);
+CREATE INDEX numeric_idx ON attrs(source, name, unit, sort_key, lcsc);
+CREATE INDEX prices_lookup ON prices(lcsc, channel, qty_from);
 """
 AUDIT = """
 CREATE TABLE IF NOT EXISTS queries(id TEXT PRIMARY KEY, snapshot TEXT NOT NULL,
@@ -155,12 +161,23 @@ CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY, query_id TEXT NOT N
 """
 
 
-def _price(db: sqlite3.Connection, lcsc: str, channel: str,
-           start: int, end: int | None, raw: str) -> None:
+def _price_row(lcsc: str, channel: str, start: int, end: int | None,
+               raw: str) -> tuple[str, str, int, int | None, str]:
     value = Decimal(raw)
     if not value.is_finite() or value < 0 or start < 1 or (end is not None and end < start):
         raise ValueError("Invalid price break")
-    db.execute("INSERT INTO prices VALUES (?,?,?,?,?)", (lcsc, channel, start, end, raw))
+    # Upstream schedules can repeat a starting quantity, including conflicting
+    # ranges or prices. Preserve all records; never silently overwrite a tier.
+    return lcsc, channel, start, end, raw
+
+
+@lru_cache(maxsize=32768)
+def _normalized_text(raw: str) -> tuple[str | None, str | None, str | None]:
+    parsed = normalize_scalar(raw)
+    if parsed is None:
+        return None, None, None
+    number, unit = parsed
+    return unit, str(number), decimal_key(number)
 
 
 class Catalog:
@@ -172,27 +189,69 @@ class Catalog:
         with closing(sqlite3.connect(self.root / "audit.sqlite3")) as db, db:
             db.executescript(AUDIT)
 
+    def _activate(self, version: str) -> None:
+        pointer = self.root / (".current-" + uuid4().hex)
+        try:
+            pointer.write_text(version + "\n", encoding="ascii")
+            pointer.replace(self.root / "CURRENT")
+        finally:
+            pointer.unlink(missing_ok=True)
+
     def refresh(self, source: Path, *, source_url: str,
-                retail: tuple[RetailOffer, ...] = ()) -> str:
+                retail: tuple[RetailOffer, ...] = (),
+                progress: Callable[[str, int], None] | None = None) -> str:
         """Explicit local import. Publish only complete, successfully indexed snapshots."""
         if not source.is_file() or not source_url.strip():
             raise ValueError("An existing source and provenance URL are required")
         staging = Path(tempfile.mkdtemp(prefix=".build-", dir=self.snapshots))
+        def report(phase: str, rows: int = 0) -> None:
+            if progress is not None:
+                progress(phase, rows)
+
         try:
+            report("copy_source")
             raw = staging / "source.sqlite3"
             with closing(_read_only(source)) as upstream, closing(sqlite3.connect(raw)) as copy:
                 upstream.backup(copy)
+            report("hash_source")
             source_hash = _digest(raw)
             retail_json = _json([asdict(x) for x in sorted(retail, key=lambda x: x.lcsc)])
             (staging / "retail.json").write_text(retail_json, encoding="utf-8")
             version = hashlib.sha256(_json([SCHEMA_VERSION, source_hash, source_url,
                                           retail_json]).encode()).hexdigest()
+            target = self.snapshots / version
+            if target.is_dir():
+                # The backup binds the hash to a consistent SQLite view.
+                with closing(self._open(version)) as existing:
+                    meta = dict(existing.execute("SELECT key,value FROM meta"))
+                if (meta.get("snapshot") != version or meta.get("source_sha256") != source_hash
+                        or meta.get("schema_version") != str(SCHEMA_VERSION)
+                        or not (target / "source.sqlite3").is_file()
+                        or (target / "retail.json").read_text(encoding="utf-8") != retail_json):
+                    raise ValueError("Existing snapshot is incomplete or mismatched")
+                report("reuse_snapshot")
+                self._activate(version)
+                return version
+            report("load_rows")
             with closing(_read_only(raw)) as src, closing(sqlite3.connect(
                     staging / "index.sqlite3")) as db, db:
                 fmt = src.execute("SELECT value FROM meta WHERE key='format'").fetchone()
                 if fmt is None or fmt[0] != "source-db-v2":
                     raise ValueError("Expected jlcparts source-db-v2")
                 db.executescript(INDEX)
+                # Bounded batches; only the private staging DB is modified.
+                part_rows: list[tuple[Any, ...]] = []
+                attr_rows: list[tuple[Any, ...]] = []
+                price_rows: list[tuple[str, str, int, int | None, str]] = []
+
+                def flush() -> None:
+                    db.executemany("INSERT INTO parts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", part_rows)
+                    db.executemany("INSERT INTO attrs VALUES (?,?,?,?,?,?,?)", attr_rows)
+                    db.executemany("INSERT INTO prices VALUES (?,?,?,?,?)", price_rows)
+                    part_rows.clear()
+                    attr_rows.clear()
+                    price_rows.clear()
+
                 count = 0
                 for row in src.execute("""
                     SELECT j.*, l.manufacturer AS retail_manufacturer,
@@ -203,7 +262,7 @@ class Catalog:
                     lcsc = f"C{row['lcsc']}"
                     manufacturer = (row["manufacturer"] or row["retail_manufacturer"] or "").strip()
                     mpn = row["mfr"].strip()
-                    db.execute("INSERT INTO parts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+                    part_rows.append((
                         lcsc, manufacturer or None, mpn or None, row["category"],
                         row["subcategory"], row["package"], row["description"], row["present"],
                         row["assembly"], row["library_type"], row["preferred"], row["stock"],
@@ -213,18 +272,20 @@ class Catalog:
                         if payload is None:
                             continue
                         for name, attr in _attributes(payload).items():
-                            parsed = normalize_scalar(attr)
-                            unit, value, key = None, None, None
-                            if parsed is not None:
-                                number, unit = parsed
-                                value, key = str(number), decimal_key(number)
-                            db.execute("INSERT INTO attrs VALUES (?,?,?,?,?,?,?)",
-                                       (lcsc, origin, name, _json(attr), unit, value, key))
+                            unit, value, key = (_normalized_text(attr) if isinstance(attr, str)
+                                                else (None, None, None))
+                            attr_rows.append((lcsc, origin, name, _json(attr), unit, value, key))
                     for tier in filter(None, row["price"].split(",")):
                         bounds, price = tier.split(":")
                         start, end = bounds.split("-")
-                        _price(db, lcsc, "assembly", int(start), int(end) if end else None, price)
+                        price_rows.append(_price_row(lcsc, "assembly", int(start),
+                                                     int(end) if end else None, price))
                     count += 1
+                    if len(part_rows) >= 2048 or len(attr_rows) >= 32768 or len(price_rows) >= 32768:
+                        flush()
+                    if count % 250000 == 0:
+                        report("load_rows", count)
+                flush()
                 if count == 0 or count != src.execute(
                         "SELECT count(*) FROM jlc_components").fetchone()[0]:
                     raise ValueError("Empty or incomplete catalog")
@@ -238,7 +299,15 @@ class Catalog:
                     db.execute("INSERT INTO retail VALUES (?,?,?,?)", (
                         offer.lcsc, offer.stock, offer.observed_at, offer.source_url))
                     for start_qty, end_qty, usd in offer.prices:
-                        _price(db, offer.lcsc, "retail", start_qty, end_qty, usd)
+                        db.execute("INSERT INTO prices VALUES (?,?,?,?,?)",
+                                   _price_row(offer.lcsc, "retail", start_qty, end_qty, usd))
+                report("build_indexes", count)
+                # Build secondary B-trees in bulk after insertion.
+                for statement in SECONDARY_INDEXES.strip().split(";"):
+                    if statement.strip():
+                        db.execute(statement)
+                report("analyze", count)
+                db.execute("ANALYZE")
                 db.executemany("INSERT INTO meta VALUES (?,?)", [
                     ("schema_version", str(SCHEMA_VERSION)), ("snapshot", version),
                     ("source_sha256", source_hash), ("source_url", source_url),
@@ -250,12 +319,8 @@ class Catalog:
                 except OSError:
                     if not target.is_dir():
                         raise
-            pointer = self.root / (".current-" + uuid4().hex)
-            try:
-                pointer.write_text(version + "\n", encoding="ascii")
-                pointer.replace(self.root / "CURRENT")
-            finally:
-                pointer.unlink(missing_ok=True)
+            self._activate(version)
+            report("published", count)
             return version
         finally:
             if staging.exists():
@@ -329,7 +394,7 @@ class Catalog:
                     "attributes": [dict(r) for r in db.execute(
                         "SELECT * FROM attrs WHERE lcsc=? ORDER BY source,name", (lcsc,))],
                     "prices": [dict(r) for r in db.execute(
-                        "SELECT * FROM prices WHERE lcsc=? ORDER BY channel,qty_from", (lcsc,))]}
+                        "SELECT DISTINCT lcsc,channel,qty_from,qty_to,usd FROM prices WHERE lcsc=? ORDER BY channel,qty_from,qty_to,usd", (lcsc,))]}
 
     def reject(self, query_id: str, lcsc: str, reason: str) -> None:
         if not reason.strip():

@@ -52,8 +52,36 @@ done
 python benchmarks/compare_routes.py "$WORK"/*/report.json --out "$WORK/comparison.json"
 ```
 
-A nonzero evaluator exit means not all cases passed; the report is still useful. The comparison independently reconstructs source lines and recomputes correctness, verifies config identity and exact recipe/corpus, includes **every** incorrectly accepted case (even incorrect abstentions), unknown usage and incomplete suites, and prints seconds per correct task. It refuses legacy/mismatched reports. Explicit no-proposal retries remain exploratory and do not qualify. Comparison output is not a registration or automatic approval. A report whose implementation fingerprint no longer matches the current checkout is exploratory only; first-attempt and implementation-current flags are part of the evidence and enforced by policy. A trusted reviewer may create Qualification only after inspecting the actual evidence, validating the deployment implementation fingerprint and scope, and approving the task family. If no candidate passes, improve the operation/checker or test another profile; do not lower gates silently. A full comparison using the actual installed models is still pending. Mock routing and SDK fixture tests demonstrate orchestration, not production extraction qualification.
+A nonzero evaluator exit means not all cases passed; the report is still useful. The comparison independently reconstructs source lines and recomputes correctness, verifies config identity and exact recipe/corpus, includes **every** incorrectly accepted case (even incorrect abstentions), unknown usage and incomplete suites, and prints seconds per correct task. It refuses legacy/mismatched reports. Explicit no-proposal retries remain exploratory and do not qualify. Comparison output is not a registration or automatic approval. A report whose implementation fingerprint no longer matches the current checkout is exploratory only; first-attempt and implementation-current flags are part of the evidence and enforced by policy. A trusted reviewer may create Qualification only after inspecting the actual evidence, validating the deployment implementation fingerprint and scope, and approving the task family. If no candidate passes, improve the operation/checker or test another profile; do not lower gates silently. The first direct/Pi comparison is recorded below; neither exact profile qualified. Mock routing and SDK fixture tests demonstrate orchestration, not production extraction qualification.
 
 Existing exact Pi smoke and resumed smoke reports remain in benchmarks/results, both fixture-only. LFM2.5 can be screened using the same commands after replacing MODEL and recalculating DIGEST. No supplier fetches, model downloads or paid API use.
 
 For the first concrete consumer, `circuitcity.parts.extraction.prepare_routed_extraction` prepares the exact reviewed cached input with the same path and operation identity as the qualification suite, and grants the maximum direct/Pi extraction envelope. After `router.execute(plan)` succeeds, pass the actual selected task (`next(c.task for c in plan.choices if c.task.digest() == outcome.result.task_digest)`) and accepted result to `store_proposal`. That creates only an unapproved fact. The existing explicit single-profile extraction smoke remains supported. The caller must register the reviewed and exact matching recipes; no production profiles are auto-installed by the comparison script.
+
+## First real matched datasheet screen — neither profile qualified
+
+Operator-pasted comparison JSON from `55f5226`: same local Nemotron Bolt E4B digest, Ollama 0.40.22, 8192 context, same 17 pinned cases, complete first-attempt reports with implementation_current=true. Pi SDK 1.10.0. See `benchmarks/results/nemotron-direct-pi-datasheet-screen-summary.json` for exact profile/run/report identifiers. Source reports were not supplied here; the summary is not a byte-verified copy.
+
+| Metric | Direct | Pi |
+|---|---:|---:|
+| Correct | 11/17 | 11/17 |
+| Incorrect scheduler acceptances | 6 | 6 |
+| Positive correct | 8/13 | 8/13 |
+| Negative correct | 3/4 | 3/4 |
+| Seconds per correct including all failures | 0.871 | 4.006 |
+| Median warm elapsed ms | 298.5 | 2179 |
+| Aggregate input tokens | 7547 | 37498 |
+| Aggregate output tokens | 425 | 967 |
+
+The failure identities match exactly: `rp2040-flash-max`, `rp2040-package`, `pico2-vsys-max`, `rp2040-usb-resistor`, `rp2040-crystal`, `unsupported-absolute-max`. This does not establish that the model outputs or detailed reasons were identical. Direct incurred one cold case, Pi none; warm median is a residency-based proxy, not a controlled experiment. Do not spend agent overhead on this simple extraction unless measured accuracy improves. Pi's tool-use/session smokes remain useful but distinct.
+
+The current line-addressed checker verifies structurally valid evidence ranges and reconstructs verbatim text; it does not prove semantic entailment or exact conditions. All 17 proposals were accepted by the scheduler, but no production fact approval follows from this. Independent scoring rejected six in each path. Do not lower qualification thresholds or count condition-only mismatches as correct without independent evidence review.
+
+The updated comparison tool includes per-failure question, expected values/conditions/evidence, reconstructed proposal, independently recomputed reasons and condition-only count. It does not change the evaluator or recipe fingerprints. Re-run comparison against the existing two reports, with no inference or source downloads:
+
+```sh
+python benchmarks/compare_routes.py "$HOME"/.local/share/circuitcity/route-evals-v1/*/report.json \
+  --out "$HOME"/.local/share/circuitcity/route-evals-v1/comparison-diagnostics.json"
+```
+
+Next: inspect actual failed proposals, distinguish missing qualifiers from unsupported absolute-maximum claims and wrong values, review strict expected-condition matching, strengthen semantic verification/typed evidence and test other already-installed direct candidates on unchanged ground truth. Any extraction prompt/checker change needs a new versioned recipe and first-attempt benchmark; keep a holdout corpus independent of debugging examples. No production promotion and no automatic use of unqualified models.

@@ -4,6 +4,7 @@
 No inference, downloads or automatic qualification. Output is reviewable evidence.
 """
 import argparse
+from collections import Counter
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -48,6 +49,7 @@ def assess(path, policy, *, corpus=ROOT):
         raise ValueError("Pinned evaluation case or source changed")
     known = {case.id:(case,excerpt) for case,_,excerpt in cases}
     trials = []
+    failures = []
     for row in report["cases"]:
         case,excerpt = known[row["id"]]
         if row["expected_found"] != case.expected_found:
@@ -73,6 +75,15 @@ def assess(path, policy, *, corpus=ROOT):
             continue
         trials.append(Trial(case_id=case.id,correct=correct,status=row["status"],
             usage=usage,phase=row.get("phase","unknown"),expected_found=case.expected_found))
+        if not correct:
+            reasons = ("invalid_source_lines",) if invalid_lines else judged.reasons
+            failures.append({"case_id":case.id,"status":row["status"],
+                "question":case.question,"expected_found":case.expected_found,
+                "expected_values":list(case.values),"expected_conditions":list(case.conditions),
+                "expected_evidence":list(case.evidence),"decision":row.get("decision"),
+                "proposal":proposal.model_dump(mode="json") if proposal else None,
+                "reasons":list(reasons),"incorrectly_accepted":row["status"]=="succeeded",
+                "failure_code":row.get("failure_code")})
     # Explicit retries keep history but are not a first-attempt qualification sample.
     retried = bool(report["summary"].get("contains_explicit_retries")
                    or any((path.parent/"history").glob("*.json")))
@@ -113,6 +124,9 @@ def assess(path, policy, *, corpus=ROOT):
             "negative_correct":sum(t.correct for t in trials if t.expected_found is False),
             "negative_cases":sum(t.expected_found is False for t in trials),
             "residency_phases":phases,"contains_explicit_retries":retried,"implementation_current":implementation_current,
+            "failure_reasons":dict(Counter(reason for f in failures for reason in f["reasons"])),
+            "condition_only_mismatches":sum(f["reasons"]==["wrong_conditions"] for f in failures),
+            "failures":failures,
             "meets_screen_thresholds":meets,"approved_for_routing":False}
 
 
