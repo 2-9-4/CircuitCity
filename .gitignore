@@ -19,3 +19,5 @@ build/
 *.lck
 ~*.lck
 *-backups/
+
+pi-worker/node_modules/

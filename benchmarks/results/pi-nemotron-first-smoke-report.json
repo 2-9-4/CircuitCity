@@ -1,0 +1,252 @@
+{
+  "status": "succeeded",
+  "result": {
+    "schema_version": 1,
+    "result_id": "f4fee4da-2932-4d2e-8b7a-9295cfaa0bda",
+    "task_id": "33d56938-6850-4bb0-a868-26d1499131ff",
+    "task_digest": "0e3739ccf2c804aea0a27a122ee50d960f6d626db8afa83f56f27908872a2aef",
+    "provenance": {
+      "schema_version": 1,
+      "profile": {
+        "schema_version": 1,
+        "profile_id": "4841ae57-6004-4236-90e5-b1244fcb4a3e",
+        "engine": "pi",
+        "engine_version": "1.10.0",
+        "backend": "ollama_local",
+        "backend_version": "0.40.22",
+        "model": "nemotron-3.5-bolt:e4b",
+        "model_revision": "69f2be39b309ade35ef04ee02507915f4cd839f6631e14425146cb6c9df3bd39",
+        "auth": "none",
+        "billing": "local_compute",
+        "network": "loopback",
+        "capabilities": {
+          "schema_version": 1,
+          "structured_output": null,
+          "tool_calling": true,
+          "images": null,
+          "pdf_crop": null,
+          "reasoning": null,
+          "context_tokens": 8192,
+          "quota_tokens": null,
+          "latency_ms": null,
+          "cost_usd_micros_per_million_input_tokens": null,
+          "cost_usd_micros_per_million_output_tokens": null
+        },
+        "tier": "T2"
+      },
+      "attempt_id": "fa63c44d-b0c4-429f-9ed9-9769c0a8e563",
+      "started_at": "2026-12-13T07:20:03.441842Z",
+      "finished_at": "2026-12-13T07:20:08.142740Z",
+      "usage": {
+        "schema_version": 1,
+        "input_tokens": 4189,
+        "output_tokens": 490,
+        "tool_calls": 3,
+        "elapsed_ms": 4700,
+        "cost_usd_micros": 0
+      },
+      "tool_calls": [
+        {
+          "schema_version": 1,
+          "tool": "read_artifact_v1",
+          "call_id": "5c230849-36c9-4d34-aaf7-5a3233d46b9b",
+          "request": null,
+          "response": null,
+          "status": "ok",
+          "elapsed_ms": 0
+        },
+        {
+          "schema_version": 1,
+          "tool": "propose_patch_v1",
+          "call_id": "73c104e3-4b8b-4bf2-a666-dccb33e44075",
+          "request": null,
+          "response": null,
+          "status": "ok",
+          "elapsed_ms": 1
+        },
+        {
+          "schema_version": 1,
+          "tool": "submit_result_v1",
+          "call_id": "4d8a9cff-ffed-4963-9553-981d8fffd9c7",
+          "request": null,
+          "response": null,
+          "status": "ok",
+          "elapsed_ms": 1
+        }
+      ],
+      "escalation_reason": null
+    },
+    "status": "proposed",
+    "summary": "Broker-sealed proposal",
+    "proposal": {
+      "schema_version": 1,
+      "payload": {
+        "schema_version": 1,
+        "artifact_id": "3489e4f4-4571-4640-bb95-a40464312975",
+        "sha256": "88ca20fe7519f91ae140be252b57abedc89741a2a78e48d93dacab9539356b2f"
+      },
+      "schema_name": "fixture_patch",
+      "payload_schema_version": 1,
+      "format": "native_patch"
+    },
+    "artifacts": [
+      {
+        "schema_version": 1,
+        "ref": {
+          "schema_version": 1,
+          "artifact_id": "3489e4f4-4571-4640-bb95-a40464312975",
+          "sha256": "88ca20fe7519f91ae140be252b57abedc89741a2a78e48d93dacab9539356b2f"
+        },
+        "kind": "proposal",
+        "media_type": "application/json",
+        "size_bytes": 262,
+        "path": "scratch/patch.json"
+      }
+    ],
+    "evidence": [],
+    "findings": [],
+    "uncertainties": [],
+    "failure_code": null
+  },
+  "checks": {
+    "schema_version": 1,
+    "checks": [
+      {
+        "schema_version": 1,
+        "check_id": "fixture",
+        "implementation_version": "1",
+        "inputs": {
+          "schema_version": 1,
+          "artifacts": [
+            {
+              "schema_version": 1,
+              "artifact_id": "f48a98b1-095b-435a-a951-8c867e9997ca",
+              "sha256": "0682c5f2076f099c34cfdd15a9e063849ed437a49677e6fcc5b4198c76575be5"
+            },
+            {
+              "schema_version": 1,
+              "artifact_id": "3489e4f4-4571-4640-bb95-a40464312975",
+              "sha256": "88ca20fe7519f91ae140be252b57abedc89741a2a78e48d93dacab9539356b2f"
+            }
+          ]
+        },
+        "status": "passed",
+        "findings": [],
+        "detail": null
+      }
+    ]
+  },
+  "events": [
+    [
+      "queued",
+      "registered"
+    ],
+    [
+      "running",
+      "attempt claimed"
+    ],
+    [
+      "succeeded",
+      "independent gates accepted"
+    ]
+  ],
+  "tool_audit": [
+    {
+      "seq": 1,
+      "attempt_id": "fa63c44d-b0c4-429f-9ed9-9769c0a8e563",
+      "call_id": "5c230849-36c9-4d34-aaf7-5a3233d46b9b",
+      "tool": "read_artifact_v1",
+      "status": "ok",
+      "code": null,
+      "charged": 1,
+      "elapsed_ms": 0,
+      "request_digest": "8914cf25aeee45a62060768bac316bb9ca014bda8c47687dc9762f818be2b3f7",
+      "response_digest": "3b0cee8ed3bdcf611c91f6834ff12d8814c1a5c2afa7d829dadbe67b0c19fe41"
+    },
+    {
+      "seq": 2,
+      "attempt_id": "fa63c44d-b0c4-429f-9ed9-9769c0a8e563",
+      "call_id": "73c104e3-4b8b-4bf2-a666-dccb33e44075",
+      "tool": "propose_patch_v1",
+      "status": "ok",
+      "code": null,
+      "charged": 1,
+      "elapsed_ms": 1,
+      "request_digest": "fe90682cb964b73f42fe5cc82b36d15e189c540773c27ecbb71252560bded28d",
+      "response_digest": "321c246ed01c8bcc23d2b6e063404e79dc07c1b0282a4c2aa385c6917e0a8682"
+    },
+    {
+      "seq": 3,
+      "attempt_id": "fa63c44d-b0c4-429f-9ed9-9769c0a8e563",
+      "call_id": "4d8a9cff-ffed-4963-9553-981d8fffd9c7",
+      "tool": "submit_result_v1",
+      "status": "ok",
+      "code": null,
+      "charged": 1,
+      "elapsed_ms": 1,
+      "request_digest": "c17dc7fc373a01290353d2e95d7f55bd0f196ce0136a4c11a24a6e6d5d5ef368",
+      "response_digest": "5f6b099ca7ed3fcbeff8804807a17148df5412991d5741fe84e0b58905947b1d"
+    }
+  ],
+  "diagnostics": [
+    {
+      "component": "pi_generation",
+      "finish_reason": "tool_calls",
+      "requested_output_limit": 512,
+      "reasoning_effort": "none",
+      "content_chars": 0,
+      "reasoning_chars": 0,
+      "tool_call_fragments": 1
+    },
+    {
+      "component": "pi_gateway",
+      "code": "OLLAMA_INFERENCE_COMPLETED",
+      "http_status": 200,
+      "requests": 1,
+      "input_tokens": 1032,
+      "output_tokens": 145
+    },
+    {
+      "component": "pi_generation",
+      "finish_reason": "tool_calls",
+      "requested_output_limit": 512,
+      "reasoning_effort": "none",
+      "content_chars": 0,
+      "reasoning_chars": 0,
+      "tool_call_fragments": 1
+    },
+    {
+      "component": "pi_gateway",
+      "code": "OLLAMA_INFERENCE_COMPLETED",
+      "http_status": 200,
+      "requests": 2,
+      "input_tokens": 2433,
+      "output_tokens": 325
+    },
+    {
+      "component": "pi_generation",
+      "finish_reason": "tool_calls",
+      "requested_output_limit": 512,
+      "reasoning_effort": "none",
+      "content_chars": 0,
+      "reasoning_chars": 0,
+      "tool_call_fragments": 1
+    },
+    {
+      "component": "pi_gateway",
+      "code": "OLLAMA_INFERENCE_COMPLETED",
+      "http_status": 200,
+      "requests": 3,
+      "input_tokens": 4189,
+      "output_tokens": 490
+    },
+    {
+      "component": "cli",
+      "phase": "run",
+      "exit_code": 0,
+      "failure_code": null,
+      "stdout_bytes": 31,
+      "stderr_bytes": 0
+    }
+  ]
+}

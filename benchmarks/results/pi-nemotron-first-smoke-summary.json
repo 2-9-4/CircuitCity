@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "benchmark": "run_pi.py three-call fixture",
+  "provenance": "verified against original operator report",
+  "implementation_commit": "669b43bb40058a6e21d476a42b24a0fa78f23bed",
+  "engine": "pi",
+  "engine_version": "1.10.0",
+  "model": "nemotron-3.5-bolt:e4b",
+  "backend": "ollama_local",
+  "model_revision": "69f2be39b309ade35ef04ee02507915f4cd839f6631e14425146cb6c9df3bd39",
+  "backend_version": "0.40.22",
+  "production_qualified": false,
+  "status": "succeeded",
+  "failure_code": null,
+  "usage": {
+    "input_tokens": 4189,
+    "output_tokens": 490,
+    "tool_calls": 3,
+    "elapsed_ms": 4700,
+    "cost_usd_micros": 0
+  },
+  "turns": [
+    {
+      "tool": "read_artifact_v1",
+      "status": "ok",
+      "input_tokens": 1032,
+      "output_tokens": 145,
+      "finish_reason": "tool_calls",
+      "reasoning_effort": "none",
+      "requested_output_limit": 512,
+      "content_chars": 0,
+      "reasoning_chars": 0,
+      "tool_call_fragments": 1,
+      "http_status": 200
+    },
+    {
+      "tool": "propose_patch_v1",
+      "status": "ok",
+      "input_tokens": 1401,
+      "output_tokens": 180,
+      "finish_reason": "tool_calls",
+      "reasoning_effort": "none",
+      "requested_output_limit": 512,
+      "content_chars": 0,
+      "reasoning_chars": 0,
+      "tool_call_fragments": 1,
+      "http_status": 200
+    },
+    {
+      "tool": "submit_result_v1",
+      "status": "ok",
+      "input_tokens": 1756,
+      "output_tokens": 165,
+      "finish_reason": "tool_calls",
+      "reasoning_effort": "none",
+      "requested_output_limit": 512,
+      "content_chars": 0,
+      "reasoning_chars": 0,
+      "tool_call_fragments": 1,
+      "http_status": 200
+    }
+  ],
+  "checks": [
+    {
+      "check_id": "fixture",
+      "implementation_version": "1",
+      "status": "passed",
+      "findings": []
+    }
+  ],
+  "ci_run_id": 49081121554,
+  "original_report": "pi-nemotron-first-smoke-report.json",
+  "original_report_sha256": "6d3903718006c83b09302cad673ed35e2032b86c75c57749973cddee6f33ba19",
+  "dependency_lock_sha256": "d79810cabe5d9499fb3db03316226cdc32bbee3f2dce3a65d41c74eaa6c74d50"
+}
