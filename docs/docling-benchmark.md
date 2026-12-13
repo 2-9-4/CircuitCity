@@ -10,14 +10,42 @@ Use the existing project environment or a separate Python 3.12 venv with the
 project installed. Docling pulls in PyTorch and layout/table models; install
 these explicitly once before running offline. The default conversion is CPU,
 OCR disabled for the born-digital PDF, accurate TableFormer, remote services
-disabled. The cache is deliberately outside the repository.
+disabled. The persistent cache lives in the checkout under `.cache/docling/` (git-ignored).
+Run commands from the repository root. Keep model artifacts and both parsed
+cache versions separate from source control and do not delete them between runs.
 
     python -m pip install 'docling>=2.70,<3' 'docling-graph==1.9.1'
-    CACHE=$(mktemp -d /tmp/cc-docling.XXXXXXXX)
+    CACHE="$PWD/.cache/docling"
     mkdir -p "$CACHE/models"
     docling-tools models download --output-dir "$CACHE/models" layout tableformer
     python -m benchmarks.run_document_eval_docling --prepare-only \
       --cache "$CACHE/parsed" --artifacts "$CACHE/models"
+
+Download models only if they have not already been installed. For an existing
+temporary cache, stop any active preparation first, then migrate from the
+original shell (where CACHE still points at the old directory):
+
+    OLD_CACHE="$CACHE"
+    NEW_CACHE="$PWD/.cache/docling"
+    mkdir -p "$NEW_CACHE"
+    for name in models parsed parsed-v2; do
+      if [ -e "$OLD_CACHE/$name" ]; then
+        if [ -e "$NEW_CACHE/$name" ]; then
+          printf 'Destination exists; not moving %s\n' "$name" >&2
+        else
+          mv -T -- "$OLD_CACHE/$name" "$NEW_CACHE/$name"
+        fi
+      fi
+    done
+    CACHE="$NEW_CACHE"
+
+If the old shell is gone, set OLD_CACHE to the actual previous
+/tmp/cc-docling.* directory before running the loop. Do not merge caches or
+overwrite checkpoints. The old complete parsed cache and the partial parsed-v2
+cache can coexist; changing their location does not change the preparation
+recipe. Resume with the exact same conversion settings and script revision
+used for the checkpoints. Existing evaluation workspaces may also be moved
+to distinct directories under "$CACHE/runs"; preserve graph.log files.
 
 Use --device cuda if desired after freeing GPU memory. Keep the cache path for
 all later experiments. The manifest records the pinned source, installed
@@ -51,7 +79,7 @@ are cumulative across checkpoints, elapsed_ms is the final invocation only.
 
 ## Compare local models
 
-    WORK=$(mktemp -d /tmp/cc-docling-eval.XXXXXXXX)
+    WORK="$CACHE/runs/$(date +%Y%m%d-%H%M%S)"
     VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | jq -r .version)
     for MODEL in qwen3.5:4b nemotron-3.5-bolt:e4b; do
       DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | jq -r --arg m "$MODEL" '.models[] | select(.name==$m) | .digest')
@@ -95,3 +123,29 @@ member status and native usage. Compare evidence hashes for equal input across
 models. Validator-passing proposals are not semantic accuracy. The full
 Docling/Graph installation and real model inference need operator validation;
 the unit test exercises deterministic retrieval and citation packing only.
+
+## First operator smoke results (2026-12-13)
+
+Full-document v1 cache (615 pages, 870 tables, 179 pictures). Native runs
+used identical evidence hashes per batch, thinking off. These are development
+results, not accuracy or qualification scores.
+
+| Engine/model | Batches structurally valid | Proposed / partial / rejected members | Total elapsed |
+| --- | --- | --- | --- |
+| native Nemotron Bolt E4B | 2/2 | 1 / 1 / 6 | 16.514 s |
+| native Qwen3.5 4B | 2/2 | 5 / 2 / 1 | 31.340 s |
+| Graph Nemotron Bolt E4B | 0/1 | no answers | 28.980 s |
+| Graph Qwen3.5 4B | 0/1 | no answers | 140.247 s |
+
+Native identity-2: Qwen proposes all five members, including nominal 7 x 7 mm;
+Nemotron proposes incorrect 7.75 mm dimensions and has invalid empty condition
+strings. Native power-1: Nemotron retains seven domain rows, Qwen one;
+neither retains any recommended operating voltage rows; both retain a single
+absolute limit row. Graph reports DOCLING_GRAPH_FAILED; graph.log is needed
+to diagnose it. No profile approved. Only 2 of 10 batches were attempted
+natively; Graph attempted identity-2 only.
+
+Chunked v2 CUDA preparation: operator reports 24.29 s conversion + 0.89 s
+Markdown for pages 1-32 and 7.80 s + 0.81 s for pages 33-64. One table cell
+matching warning dropped 8 of 22 PDF cells. Full cache and output parity
+are not yet verified. Preserve the accurate table mode for this comparison.
