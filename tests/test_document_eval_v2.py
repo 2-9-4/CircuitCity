@@ -68,3 +68,12 @@ def test_table_and_partial_members():
     assert result[0]["members"]["ranges"]["rejected_rows"][0]["reason"]=="DUPLICATE_ROW"
     assert result[1]["status"]=="partial"
     assert result[1]["members"]["setting_minimum_v"]["value"]==0.8
+
+
+def test_duplicate_keys_and_nonfinite_numbers_rejected():
+    contract=json.loads(v2.CONTRACT.read_text())
+    model=v2.response_model([{"field_id":"dma"}],contract)
+    with pytest.raises(ValueError,match="DUPLICATE_JSON_KEY"):
+        v2.parse_response('{"dma":{"implemented_channel_count":null,"implemented_channel_count":null}}',model)
+    with pytest.raises(ValueError,match="NONFINITE_JSON_NUMBER"):
+        v2.parse_response('{"dma":{"implemented_channel_count":NaN}}',model)

@@ -148,7 +148,7 @@ def normalized(text):
 
 def numeric_supported(value, quote):
     """Conservative literal-value guard, NOT unit/rating/semantic verification."""
-    if type(value) not in (int,float) or not math.isfinite(value):
+    if type(value) not in (int,float) or (type(value) is float and not math.isfinite(value)):
         return False
     target = Decimal(str(value))
     text = normalized(quote)
@@ -245,6 +245,24 @@ def reconstruct(response, questions, contract, spans, pages, source):
             "partial" if any(s in ("proposed","partial") for s in states) else "insufficient_evidence")
         output.append({"field_id":fid,"status":status,"members":members})
     return output
+
+
+def parse_response(content, model):
+    """Reject duplicate object keys before the strict schema decoder."""
+    def unique(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("DUPLICATE_JSON_KEY")
+            obj[key] = value
+        return obj
+    def nonfinite(_):
+        raise ValueError("NONFINITE_JSON_NUMBER")
+    try:
+        raw = json.loads(content, object_pairs_hook=unique, parse_constant=nonfinite)
+    except json.JSONDecodeError:
+        raise ValueError("INVALID_RESPONSE_JSON") from None
+    return model.model_validate(raw, strict=True)
 
 
 def main():
@@ -363,7 +381,7 @@ def main():
                     inp,out=reply.usage.input_tokens,reply.usage.output_tokens
                     if inp is None or out is None or inp>args.input_tokens or out>args.output_tokens:
                         raise ValueError("MISSING_OR_OVER_BUDGET_USAGE")
-                    response=models[bid].model_validate_json(reply.content,strict=True)
+                    response=parse_response(reply.content,models[bid])
                     row["answers"]=reconstruct(response,questions,contract,spans,pages,source)
                     attempt["status"]="structurally_valid"
                 except BackendError as exc:
