@@ -20,7 +20,7 @@ WORKER=Path(__file__).resolve().parents[1]/"pi-worker"
 
 
 @pytest.mark.skipif(os.environ.get("CC_PI_SDK_TEST")!="1",reason="requires pinned Pi SDK")
-@pytest.mark.parametrize("submission_wire",["nested","json-string"])
+@pytest.mark.parametrize("submission_wire",["nested","json-string","native-final"])
 def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire):
     # Only CI's disconnected test namespace uses this boundary.
     class Boundary:
@@ -41,13 +41,28 @@ def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire):
     if submission_wire=="json-string":
         name,payload=payloads[-1]
         payloads[-1]=(name,{"json_text":json.dumps(payload)})
+    if submission_wire=="native-final":
+        name,payload=payloads[-1]
+        payloads[-1]=("finish_reading_v1",{})
+        from circuitcity.providers.base import ChatResponse
+        from circuitcity.contracts.tasks import Usage
+        class FinalBackend:
+            def __init__(self,*a,**kw):
+                pass
+            async def chat(self,request):
+                assert "12 DMA channels" in request.user
+                assert "Chapter 1. Introduction" not in request.user
+                return ChatResponse(json.dumps(payload),Usage(input_tokens=50,output_tokens=20,
+                    tool_calls=0,cost_usd_micros=0))
+        monkeypatch.setattr(v4.ollama_module,"OllamaBackend",FinalBackend)
     def respond(req):
         if req.url.path=="/api/ps":
             return httpx.Response(200,json={"models":[{"name":"fixture:4b","model":"fixture:4b",
                 "digest":"a"*64,"context_length":8192}]})
         body=json.loads(req.content)
         assert body["model"]=="fixture:4b"
-        assert {t["function"]["name"] for t in body["tools"]}==set(nav.TOOLS)
+        names=nav.TOOLS[:-1]+("finish_reading_v1",) if submission_wire=="native-final" else nav.TOOLS
+        assert {t["function"]["name"] for t in body["tools"]}==set(names)
         assert "authorization" not in req.headers
         step=len(calls)
         calls.append(body)
@@ -87,9 +102,13 @@ def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire):
                          profile,None,tmp_path/"batch")
         assert result["status"]=="structurally_valid",result
         assert result["answers"][0]["members"]["implemented_channel_count"]["value"]==12
-        assert result["usage"]["requests"]==3
+        assert result["usage"]["requests"]==(4 if submission_wire=="native-final" else 3)
+        if submission_wire=="native-final":
+            assert result["native_final"]["status"]=="structurally_valid"
+            assert result["usage"]["input_tokens"]==200
+            assert result["navigation_usage"]["requests"]==3
         assert len(calls)==3
         assert [t["calls"][0]["name"] for t in result["pi_tool_trace"]]==[p[0] for p in payloads]
-        assert [x["tool"] for x in result["navigation"]]==["get_section_v1","read_section_v1"]
+        assert [x["tool"] for x in result["navigation"]]==["get_section_v1","read_section_v1"]+(["finish_reading_v1"] if submission_wire=="native-final" else [])
     finally:
         doc.close()

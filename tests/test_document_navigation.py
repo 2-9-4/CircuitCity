@@ -104,3 +104,17 @@ def test_json_string_wire_preserves_strict_questionnaire():
                 n.decode_submission(n.JsonSubmission(json_text=bad),nav.model)
     finally:
         doc.close()
+
+
+def test_native_final_navigation_has_no_submission_capability():
+    doc,nav,ctx=fixture()
+    try:
+        reg=nav.registry(submission_wire="native-final")
+        assert reg.get("submit_result_v1") is None
+        assert reg.get("finish_reading_v1") is not None
+        with pytest.raises(ToolError,match="NO_READ_EVIDENCE"):
+            nav.finish_reading(ctx,n.Empty())
+        nav.page(ctx,n.PageRequest(page=3,first_line=3,max_lines=1))
+        assert nav.finish_reading(ctx,n.Empty()).data=={"finished":True}
+    finally:
+        doc.close()

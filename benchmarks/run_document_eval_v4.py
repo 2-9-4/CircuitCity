@@ -29,6 +29,7 @@ from circuitcity.contracts.artifacts import Artifact, ArtifactRef, ArtifactSet
 from circuitcity.contracts.profiles import Capabilities, ExecutionProfile
 from circuitcity.contracts.tasks import Budget, CheckSpec, TaskSpec, ToolGrant
 from circuitcity.parts.evidence import extract_pdf_text
+from circuitcity.providers.base import BackendError, ChatRequest
 from circuitcity.tools.mcp import host_bridge
 from circuitcity.tools.registry import Broker
 from circuitcity.workflow.scheduler import Scheduler
@@ -47,9 +48,83 @@ Use JSON null for unresolved members, never a string such as "null" or "N/A".
 No shell, web, other documents, project modifications, or task creation.
 """
 
+NAVIGATION_SYSTEM="""You are the read-only document navigator for a fixed questionnaire.
+Find the relevant primary-source passages using the supplied chapter outline.
+Use get_section_v1 to inspect subsection headings, then read_section_v1,
+read_table_v1 or read_page_v1 to read the actual numbered source lines.
+Search is a navigation aid, not evidence. Prefer targeted reads over walking
+every sibling section. Read all lines needed to support the requested fields.
+If some fields cannot be located, finish with the evidence you have.
+When done, call finish_reading_v1 with an empty object. Do not construct or
+submit questionnaire answers. No other documents, filesystem, shell or tasks.
+"""
+
+
+def final_input_reserve(args):
+    return min(16384,args.context-args.per_turn,args.input_tokens//3)
+
+
+def native_final(args,profile,source,questions,contract,model,navigation,deadline,result,events,endpoint):
+    """One explicit host-owned native JSON-schema extraction; no agent tools."""
+    spans=navigation.spans()
+    if not spans:
+        raise AgentError("NO_READ_EVIDENCE")
+    report={"status":"failed","usage":None,"thinking":"off"}
+    result["native_final"]=report
+    start=time.monotonic()
+    direct=ExecutionProfile(profile_id=uuid4(),engine="direct",engine_version="1",
+        backend=profile.backend,backend_version=profile.backend_version,model=profile.model,
+        model_revision=profile.model_revision,auth="none",billing="local_compute",
+        network="loopback",tier="T1",capabilities=Capabilities(structured_output=True,context_tokens=args.context))
+    backend=ollama_module.OllamaBackend(direct,endpoint=endpoint,cloud_disabled=True,
+                                      thinking="off",diagnostic=events.append)
+    user=json.dumps({"part":source["mpn"],"questions":questions,
+        "requested_members":{q["field_id"]:contract["fields"][q["field_id"]]["members"] for q in questions}},
+        ensure_ascii=False)+"\n\nSOURCE SPANS\n"+"\n\n".join(s.render() for s in spans)
+    request=ChatRequest(system=v3.SYSTEM,user=user,schema=model.model_json_schema(),
+        context_tokens=args.context,input_tokens=final_input_reserve(args),output_tokens=args.per_turn)
+    report.update(prompt_bytes=len(user.encode())+len(v3.SYSTEM.encode()),
+                  schema_bytes=len(v1.stable(request.schema)),input_limit=request.input_tokens,
+                  output_limit=request.output_tokens)
+    try:
+        remaining=deadline-time.time()
+        if remaining<=0:
+            raise AgentError("DEADLINE_EXCEEDED")
+        async def call():
+            return await asyncio.wait_for(backend.chat(request),timeout=remaining)
+        report["attempted"]=True
+        reply=asyncio.run(call())
+        report["usage"]=reply.usage.model_dump(mode="json")
+        i,o=reply.usage.input_tokens,reply.usage.output_tokens
+        if i is None or o is None or i>request.input_tokens or o>request.output_tokens or i+o>=args.context:
+            raise AgentError("NATIVE_FINAL_USAGE_UNKNOWN_OR_OVER_BUDGET")
+        response=v2.parse_response(reply.content,model)
+        answers=nav.reject_text_placeholders(rules.reconstruct(response,questions,contract,spans,navigation.doc.pages,source))
+        report["status"]="structurally_valid"
+        return answers
+    except BackendError as exc:
+        report["failure_code"]=str(exc)
+        raise AgentError("NATIVE_FINAL_"+str(exc)) from None
+    except asyncio.TimeoutError:
+        report["failure_code"]="TIMEOUT"
+        raise AgentError("NATIVE_FINAL_TIMEOUT") from None
+    except ValueError:
+        report["failure_code"]="INVALID_RESPONSE_SCHEMA"
+        raise AgentError("NATIVE_FINAL_INVALID_SCHEMA") from None
+    except AgentError as exc:
+        report["failure_code"]=str(exc)
+        raise
+    finally:
+        report["elapsed_ms"]=round((time.monotonic()-start)*1000)
+
 
 def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
     model=v2.response_model(questions,contract)
+    wire=getattr(args,"submission_wire","nested")
+    hybrid=wire=="native-final"
+    if hybrid and profile is None:
+        raise ValueError("Native final requires local provider")
+    names=nav.TOOLS[:-1]+("finish_reading_v1",) if hybrid else nav.TOOLS
     manifest=v1.stable({"source":source,"page_text_sha256":v1.digest(v1.stable(doc.pages)),
                        "fields":[q["field_id"] for q in questions],
                        "schema_sha256":v1.digest(v1.stable(model.model_json_schema()))})
@@ -64,8 +139,8 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
     tid=uuid4()
     spec=TaskSpec(task_id=tid,project_id=uuid4(),stage="document_eval",operation=nav.OPERATION,
                   operation_version=nav.VERSION,inputs=ArtifactSet(artifacts=(ref,)),
-                  grant=ToolGrant(task_id=tid,tools=nav.TOOLS,read_files=(nav.INPUT_PATH,),
-                      scratch_write_files=(nav.OUTPUT_PATH,),network="loopback" if profile else "offline"),
+                  grant=ToolGrant(task_id=tid,tools=names,read_files=(nav.INPUT_PATH,),
+                      scratch_write_files=() if hybrid else (nav.OUTPUT_PATH,),network="loopback" if profile else "offline"),
                   risk="medium",preferred_tier="T2",required_capabilities=("tool_calling",),
                   budget=Budget(wall_seconds=args.seconds,tool_calls=args.tool_calls,context_tokens=args.context,
                                 input_tokens=args.input_tokens,output_tokens=args.output_tokens),
@@ -75,7 +150,6 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
     claim=sch.claim(task_id=tid)
     assert claim is not None
     navigation=nav.Navigation(doc,tid,ref,manifest,model,max_bytes=args.document_bytes)
-    wire=getattr(args,"submission_wire","nested")
     broker=Broker(sch,navigation.registry(submission_wire=wire))
     events=[]
     start=time.monotonic()
@@ -93,7 +167,7 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
             iso=BwrapIsolation(runtime_roots=roots)
             conf=PiConfig(args.node,args.worker_dir,iso,cloud_disabled=profile is not None,
                           per_turn=args.per_turn,max_requests=args.max_requests)
-            prompt=INSTRUCTION+"\n"+json.dumps({
+            prompt=(NAVIGATION_SYSTEM if hybrid else INSTRUCTION)+"\n"+json.dumps({
                 "part":source["mpn"],"document_id":source["document_id"],
                 "contents":doc.children(None),"questions":questions,
                 "requested_members":{q["field_id"]:contract["fields"][q["field_id"]]["members"] for q in questions}},
@@ -101,14 +175,15 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
             if wire=="json-string":
                 prompt+="\nSubmission transport: call submit_result_v1 with exactly one string argument named json_text. Its contents must be the complete JSON object matching the schema below. Quote every JSON key. Use JSON null, not a string. No markdown fences. The tool argument itself is a string, not a nested object.\n"+json.dumps(model.model_json_schema(),ensure_ascii=False,separators=(",",":"))
             launch=build_launch(conf,control,socket,token,args.model,args.context,args.per_turn,
-                                prompt,nav.TOOLS)
+                                prompt,names)
             if profile:
                 cfg=json.loads(launch.prompt)
                 cfg["benchmarkTrace"]=True
                 launch=replace(launch,prompt=json.dumps(cfg).encode())
                 gateway=stack.enter_context(local_gateway(control/"ollama.sock",profile,conf.endpoint,
-                    grants=nav.TOOLS,input_limit=args.input_tokens,output_limit=args.output_tokens,
-                    per_turn=args.per_turn,max_requests=args.max_requests,deadline=claim.deadline,
+                    grants=names,input_limit=args.input_tokens-(final_input_reserve(args) if hybrid else 0),
+                    output_limit=args.output_tokens-(args.per_turn if hybrid else 0),
+                    per_turn=args.per_turn,max_requests=args.max_requests-int(hybrid),deadline=claim.deadline,
                     diagnostic=events.append,required_context=args.context))
                 wrapped=iso.wrap(launch,control,socket,profile)
             else:
@@ -156,6 +231,13 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
                     or not 0<meter["requests"]<=args.max_requests
                     or meter["input_tokens"]>args.input_tokens or meter["output_tokens"]>args.output_tokens):
                     raise AgentError("REMOTE_USAGE_UNKNOWN_OR_OVER_BUDGET")
+            if hybrid:
+                # execute() has revoked the worker capability. Free text is never
+                # interpreted as an answer. Only retrieved source ranges are passed.
+                result["answers"]=native_final(args,profile,source,questions,contract,model,
+                    navigation,claim.deadline,result,events,conf.endpoint)
+                result["status"]="structurally_valid"
+                return result
             submitted=broker.submission(claim.attempt_id)
             if submitted is None:
                 raise AgentError("MISSING_SUBMISSION")
@@ -182,6 +264,20 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
                 "requests":gateway.requests,"complete":known,"cost_usd_micros":0,
                 "completed_requests":gateway.completed,"known_input_tokens":gateway.input_tokens,
                 "known_output_tokens":gateway.output_tokens}
+            if hybrid:
+                result["navigation_usage"]=dict(result["usage"])
+                if result.get("native_final",{}).get("attempted"):
+                    final=result["native_final"].get("usage")
+                    total=result["usage"]
+                    total["requests"]+=1
+                    final_known=bool(final and type(final.get("input_tokens")) is int and type(final.get("output_tokens")) is int)
+                    if final_known:
+                        total["completed_requests"]+=1
+                        total["known_input_tokens"]+=final["input_tokens"]
+                        total["known_output_tokens"]+=final["output_tokens"]
+                    total["complete"]=known and final_known
+                    total["input_tokens"]=total["known_input_tokens"] if total["complete"] else None
+                    total["output_tokens"]=total["known_output_tokens"] if total["complete"] else None
         result.update(elapsed_ms=round((time.monotonic()-start)*1000),
             tool_audit=broker.audit(claim.attempt_id),navigation=navigation.trace,
             delivered_bytes=navigation.bytes,
@@ -217,13 +313,16 @@ def main():
     p.add_argument("--batch-size",type=int,default=3)
     p.add_argument("--max-new-batches",type=int)
     p.add_argument("--batch-id",action="append",default=[],help="Run only named original batches; no rebatching")
-    p.add_argument("--submission-wire",choices=("nested","json-string"),default="nested")
+    p.add_argument("--submission-wire",choices=("nested","json-string","native-final"),default="nested")
     args=p.parse_args()
     if not args.node or min(args.context,args.input_tokens,args.output_tokens,args.per_turn,args.tool_calls,
             args.max_requests,args.document_bytes,args.seconds)<1 or not 1<=args.batch_size<=7:
         p.error("Positive budgets and installed Node required")
     if args.per_turn>=args.context or args.per_turn>args.output_tokens or args.max_requests>32 or args.tool_calls>32:
         p.error("Invalid per-turn, context or call limit")
+    if args.submission_wire=="native-final" and (args.provider!="ollama" or args.max_requests<2
+            or args.output_tokens<2*args.per_turn or final_input_reserve(args)<1024):
+        p.error("Native-final requires local provider and budgets for a reserved extraction request")
     if args.max_new_batches is not None and args.max_new_batches<1:
         p.error("Positive batch limit required")
     args.node=Path(args.node).resolve()
@@ -281,7 +380,10 @@ def main():
         "page_text_sha256":v1.digest(v1.stable(pages)),"sources":{s.name:v1.digest(s.read_bytes()) for s in sources},
         "remote_authorized":args.provider=="codex","cloud_disabled_operator_attested":bool(profile),
         "remote_identity":"provider_model_alias_not_revision_pinned" if not profile else None,
-        "instruction":INSTRUCTION,"tools":nav.TOOLS}
+        "instruction":NAVIGATION_SYSTEM if args.submission_wire=="native-final" else INSTRUCTION,
+        "tools":nav.TOOLS[:-1]+("finish_reading_v1",) if args.submission_wire=="native-final" else nav.TOOLS,
+        "native_final_input_reserve":final_input_reserve(args) if args.submission_wire=="native-final" else None,
+        "native_final_thinking":"off" if args.submission_wire=="native-final" else None}
     # JSON serializable tuple normalization before comparison on resume.
     config=json.loads(v1.stable(config))
     run_id=v1.digest(v1.stable(config))

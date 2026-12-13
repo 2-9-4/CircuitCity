@@ -303,6 +303,11 @@ class Navigation:
         self.scope(ctx)
         return self.submit(ctx,decode_submission(args,self.model))
 
+    def finish_reading(self,ctx,args):
+        if not self.spans():
+            raise ToolError("NO_READ_EVIDENCE")
+        return self.reply(ctx,"finish_reading_v1",args,{"finished":True})
+
     def registry(self,*,submission_wire="nested"):
         r=Registry()
         r.register(TOOLS[0],"Read chapter-level table of contents (also in initial task).",Empty,Reply,self.contents)
@@ -315,6 +320,8 @@ class Navigation:
             r.register(TOOLS[6],"Submit the exact required nullable typed questionnaire; cite only lines returned by read tools.",self.model,SubmitResult,self.submit)
         elif submission_wire=="json-string":
             r.register(TOOLS[6],"Submit one json_text string containing the complete questionnaire JSON object. The host strictly checks all required fields and types; cite only lines returned by read tools.",JsonSubmission,SubmitResult,self.submit_json)
+        elif submission_wire=="native-final":
+            r.register("finish_reading_v1","Finish navigation after reading relevant source lines. Do not submit answers; the host performs extraction.",Empty,Reply,self.finish_reading)
         else:
             raise ValueError("Unknown submission wire")
         return r

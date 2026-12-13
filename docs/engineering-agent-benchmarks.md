@@ -176,3 +176,31 @@ the declared context is rejected after generation; failed attempts remain in
 their report. Use fresh /tmp workspaces and --batch-id identity-2 for retesting.
 See https://docs.ollama.com/context-length and
 https://docs.ollama.com/api/openai-compatibility#setting-the-local-context-size.
+
+
+### V4 native-final ablation (local only)
+
+The 64K-context A/B produced no accepted submissions: nested transport spent
+24 requests, 236413 input tokens and 4559 output tokens; only nine broker calls
+succeeded. JSON-string transport read pages 584, 586 and 599 in six calls and
+stopped normally after seven inference requests, emitting 437 characters of
+plain text, not a sealed submission. The content was not retained. Local V4
+now reports assistant tool names, top-level argument shape and cumulative
+broker attempts/successes, without argument values or raw errors. It aborts
+after three consecutive prior tool-use turns without a successful broker call.
+This does not diagnose nested field validation errors precisely.
+
+Use `--submission-wire native-final` for a separate local-only ablation:
+Pi gets read-only document navigation plus an empty finish_reading_v1 call.
+No submission tool or scratch writes are granted. On a successful normal end
+(including ordinary assistant text), the host revokes the lease and makes one
+native Ollama structured-output call with the same fixed questionnaire, schema
+and only the exact source spans actually read. A plain-text answer is never
+accepted. Reserve one model request, per-turn output and up to 16384 input
+tokens from the existing aggregate budgets for extraction; no extra retries.
+Both phases use thinking off. Report each phase and combined usage; native
+answers are unapproved development proposals, not sealed production artifacts.
+No implicit recovery on navigation failure, no gold page hints or cloud.
+Native token usage is checked after generation; the reservation is not a
+tokenizer-based preflight. This mode changes the task prompt and tool contract,
+so it must be compared as a distinct recipe, not merged with prior reports.
