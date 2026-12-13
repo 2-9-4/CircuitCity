@@ -429,7 +429,7 @@ def test_gateway_required_context(tmp_path,monkeypatch,actual,expected_failure):
             assert response.status_code==200
             assert calls==["/api/ps","/v1/chat/completions","/api/ps"]
             assert usage.requests==usage.completed==1
-            assert [e["actual_context"] for e in events if e["code"]=="OLLAMA_CONTEXT_OBSERVED"]==[8192,8192]
+            assert [e["actual_context"] for e in events if e.get("code")=="OLLAMA_CONTEXT_OBSERVED"]==[8192,8192]
 
 
 def test_gateway_context_exhaustion_rejects_result(tmp_path,monkeypatch):

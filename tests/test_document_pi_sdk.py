@@ -20,8 +20,8 @@ WORKER=Path(__file__).resolve().parents[1]/"pi-worker"
 
 
 @pytest.mark.skipif(os.environ.get("CC_PI_SDK_TEST")!="1",reason="requires pinned Pi SDK")
-@pytest.mark.parametrize("submission_wire",["nested","json-string","native-final"])
-def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire):
+@pytest.mark.parametrize("submission_wire,broken",[("nested",False),("json-string",False),("native-final",False),("nested",True)])
+def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire,broken):
     # Only CI's disconnected test namespace uses this boundary.
     class Boundary:
         def __init__(self,**kwargs):
@@ -66,7 +66,9 @@ def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire):
         assert "authorization" not in req.headers
         step=len(calls)
         calls.append(body)
-        name,args=payloads[step]
+        name,args=payloads[min(step,len(payloads)-1)]
+        if broken and step>=2:
+            args={"wrong_key":True}
         if step==0:
             assert "Introduction" in json.dumps(body["messages"])
         if step==2:
@@ -100,6 +102,12 @@ def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire):
         result=v4.batch(args,doc,{"mpn":"fixture","document_id":"fixture","sha256":"a"*64},
                          [{"field_id":"dma","question":"Implemented DMA channels?"}],contract,
                          profile,None,tmp_path/"batch")
+        if broken:
+            assert result["failure_code"]=="PI_NO_PROGRESS",result
+            assert len(calls)<args.max_requests
+            assert result["pi_tool_trace"][-1]["stalled"]>=3
+            assert result["pi_tool_trace"][-1]["calls"][0]["unknownKeyCount"]==1
+            return
         assert result["status"]=="structurally_valid",result
         assert result["answers"][0]["members"]["implemented_channel_count"]["value"]==12
         assert result["usage"]["requests"]==(4 if submission_wire=="native-final" else 3)
