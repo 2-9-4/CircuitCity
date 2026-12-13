@@ -78,6 +78,11 @@ MIGRATIONS: dict[Store, tuple[tuple[str, ...], ...]] = {
             PRIMARY KEY(attempt_id, artifact_id), UNIQUE(attempt_id,path)
         )""",
         "CREATE INDEX tool_audit_attempt ON tool_audit(attempt_id,seq)",
+    ), (
+        """CREATE TABLE routing_plans (
+            task_id TEXT PRIMARY KEY REFERENCES workflow_tasks(id),
+            plan BLOB NOT NULL, position INTEGER NOT NULL DEFAULT 0
+        )""",
     )),
     "knowledge": ((
         "CREATE TABLE knowledge_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
