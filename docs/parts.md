@@ -389,3 +389,15 @@ explicit qualifiers in the cited lines, so add a conditional positive
 example to the Pi instruction without modifying reference answers.
 No new supplier or manufacturer traffic. Actual daemon compatibility
 remains to be tested on the operator's machine.
+
+### Full-catalog price schedule compatibility
+
+A real upstream snapshot contained repeated (supplier ID, channel, minimum
+quantity) keys, which caused v1 import to abort. Schema v2 retains all price
+rows in a nonunique index. Details returns distinct complete tiers, not a
+chosen cheapest/last value; raw source and indexed duplicate rows are retained.
+Conflicting matching tiers are ambiguous, not a usable price. Sourcing must
+reject ambiguous matching tiers (the #11 draft already requires exactly one).
+The benchmark counts groups with repeated starts, including exact duplicates.
+Existing schema-v1 snapshots remain readable; explicitly reimport to produce a
+v2 snapshot. Other invalid numeric price data still fails closed atomically.

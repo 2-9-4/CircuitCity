@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from circuitcity.storage.workspace import default_knowledge_root
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 PREFIX = {"": 0, "p": -12, "n": -9, "u": -6, "m": -3, "k": 3,
           "K": 3, "M": 6, "G": 9, "T": 12, "f": -15}
 UNITS = {"Ω": "ohm", "Ω": "ohm", "Ohm": "ohm", "ohms": "ohm",
@@ -141,7 +141,8 @@ CREATE TABLE attrs(lcsc TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL,
     PRIMARY KEY(lcsc, source, name));
 CREATE INDEX numeric_idx ON attrs(source, name, unit, sort_key, lcsc);
 CREATE TABLE prices(lcsc TEXT NOT NULL, channel TEXT NOT NULL, qty_from INTEGER NOT NULL,
-    qty_to INTEGER, usd TEXT NOT NULL, PRIMARY KEY(lcsc, channel, qty_from));
+    qty_to INTEGER, usd TEXT NOT NULL);
+CREATE INDEX prices_lookup ON prices(lcsc, channel, qty_from);
 CREATE TABLE retail(lcsc TEXT PRIMARY KEY, stock INTEGER, observed_at TEXT NOT NULL,
     source_url TEXT NOT NULL);
 """
@@ -160,6 +161,8 @@ def _price(db: sqlite3.Connection, lcsc: str, channel: str,
     value = Decimal(raw)
     if not value.is_finite() or value < 0 or start < 1 or (end is not None and end < start):
         raise ValueError("Invalid price break")
+    # Upstream schedules can repeat a starting quantity, including conflicting
+    # ranges or prices. Preserve all records; never silently overwrite a tier.
     db.execute("INSERT INTO prices VALUES (?,?,?,?,?)", (lcsc, channel, start, end, raw))
 
 
@@ -329,7 +332,7 @@ class Catalog:
                     "attributes": [dict(r) for r in db.execute(
                         "SELECT * FROM attrs WHERE lcsc=? ORDER BY source,name", (lcsc,))],
                     "prices": [dict(r) for r in db.execute(
-                        "SELECT * FROM prices WHERE lcsc=? ORDER BY channel,qty_from", (lcsc,))]}
+                        "SELECT DISTINCT lcsc,channel,qty_from,qty_to,usd FROM prices WHERE lcsc=? ORDER BY channel,qty_from,qty_to,usd", (lcsc,))]}
 
     def reject(self, query_id: str, lcsc: str, reason: str) -> None:
         if not reason.strip():

@@ -108,3 +108,26 @@ def test_catalog_benchmark_import_and_reuse(tmp_path):
     second = json.loads(subprocess.run(command, check=True, capture_output=True, text=True).stdout)
     assert second["snapshot"] == first["snapshot"]
     assert second["import_seconds"] is None and second["network_requests"] == 0
+
+
+def test_repeated_price_starts_preserve_conflicting_tiers(tmp_path):
+    source = tmp_path / "upstream.sqlite3"
+    make_source(source)
+    with sqlite3.connect(source) as db:
+        db.execute("UPDATE jlc_components SET price=? WHERE lcsc=1",
+                   ("1-9:0.010,1-9:0.010,1-9:0.020,1-5:0.030,10-:0.002",))
+    cat = Catalog(tmp_path / "shared")
+    snap = cat.refresh(source, source_url="fixture", retail=(
+        RetailOffer("C1", 100, "2026-12-12T00:00:00Z", "fixture",
+                    ((1, None, "0.03"), (1, None, "0.04"))),))
+    details = cat.details(snap, "C1")
+    assembly = [p for p in details["prices"] if p["channel"] == "assembly"]
+    assert {(p["qty_from"], p["qty_to"], p["usd"]) for p in assembly} == {
+        (1, 9, "0.010"), (1, 9, "0.020"), (1, 5, "0.030"), (10, None, "0.002")}
+    assert len(assembly) == 4
+    assert len([p for p in details["prices"] if p["channel"] == "retail"]) == 2
+    with sqlite3.connect(cat.snapshots / snap / "index.sqlite3") as db:
+        assert db.execute("SELECT count(*) FROM prices WHERE lcsc='C1' AND channel='assembly'").fetchone()[0] == 5
+        assert db.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "2"
+    with sqlite3.connect(cat.snapshots / snap / "source.sqlite3") as db:
+        assert db.execute("SELECT price FROM jlc_components WHERE lcsc=1").fetchone()[0] == "1-9:0.010,1-9:0.010,1-9:0.020,1-5:0.030,10-:0.002"

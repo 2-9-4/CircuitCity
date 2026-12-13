@@ -37,6 +37,9 @@ def main():
     with closing(cat._open(version)) as db:
         metadata = dict(db.execute("SELECT key,value FROM meta"))
         counts = dict(db.execute("SELECT present,count(*) FROM parts GROUP BY present"))
+        repeated_starts = dict(db.execute("""SELECT channel,count(*) FROM (
+            SELECT channel,lcsc,qty_from FROM prices GROUP BY channel,lcsc,qty_from
+            HAVING count(*) > 1) GROUP BY channel"""))
         categories = list(db.execute("SELECT category,count(*) AS n FROM parts WHERE present=1 "
                                      "GROUP BY category ORDER BY n DESC LIMIT 5"))
         attrs = list(db.execute("SELECT source,name,unit,value FROM attrs WHERE unit IS NOT NULL "
@@ -64,6 +67,7 @@ def main():
               "absent": counts.get(0, 0), "import_seconds": import_seconds,
               "source_bytes": (directory / "source.sqlite3").stat().st_size,
               "index_bytes": (directory / "index.sqlite3").stat().st_size,
+              "repeated_price_start_groups": repeated_starts,
               "queries": measurements, "network_requests": 0}
     with sqlite3.connect(cat.root / "audit.sqlite3") as audit:
         report["audited_queries"] = audit.execute(
