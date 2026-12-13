@@ -125,7 +125,10 @@ def main():
     parser.add_argument("--confirm-cloud-disabled", action="store_true", required=True)
     parser.add_argument("--context", type=int, default=8192)
     parser.add_argument("--input-tokens", type=int)
-    parser.add_argument("--output-tokens", type=int)
+    parser.add_argument("--output-tokens", type=int,
+                        help="Total generated tokens, including any thinking")
+    parser.add_argument("--think", choices=("off", "on", "default"), default="off",
+                        help="Direct Ollama only: request thinking off/on or omit the field")
     parser.add_argument("--node", type=Path, default=shutil.which("node"))
     parser.add_argument("--worker-dir", type=Path, default=Path(__file__).resolve().parents[1] / "pi-worker")
     parser.add_argument("--runtime-root", type=Path, action="append", default=[])
@@ -147,7 +150,15 @@ def main():
         args.input_tokens = 60000 if use_pi else 6144
     if args.output_tokens is None:
         args.output_tokens = 4096 if use_pi else 512
-    runtime = None
+    if min(args.context, args.input_tokens, args.output_tokens) <= 0:
+        parser.error("Context, input and output token budgets must be positive")
+    if args.output_tokens >= args.context:
+        parser.error("--output-tokens must be smaller than --context; input also needs context")
+    if not use_pi and args.input_tokens + args.output_tokens > args.context:
+        parser.error("Direct input + output budgets must fit --context; reduce either budget or increase context")
+    if use_pi and args.think != "off":
+        parser.error("--think currently applies only to direct inference; Pi has its own reasoning policy")
+    runtime = {"thinking": args.think} if not use_pi else None
     if use_pi:
         worker = args.worker_dir.resolve()
         if not args.node or not (worker / "node_modules/@earendil-works/pi-coding-agent/package.json").is_file():
@@ -170,6 +181,8 @@ def main():
     identity = [args.model, args.digest, args.version, args.endpoint, args.context]
     if use_pi:
         identity.extend(["pi", runtime])
+    else:
+        identity.extend(["direct", runtime])
     profile_id = uuid5(NAMESPACE_URL, stable(identity).decode())
     profile = ExecutionProfile(profile_id=profile_id, engine=args.engine,
         engine_version=PI_VERSION if use_pi else "1",
@@ -214,7 +227,8 @@ def main():
             {(OP.operation, OP.version): INSTRUCTION})
     else:
         runner = DirectRunner(OllamaBackend(profile, endpoint=args.endpoint,
-                             cloud_disabled=args.confirm_cloud_disabled, diagnostic=diagnostic), ops)
+                             cloud_disabled=args.confirm_cloud_disabled, diagnostic=diagnostic,
+                             thinking=args.think), ops)
     scheduler.recover()
     project = uuid5(NAMESPACE_URL, str(work))
     rows = []

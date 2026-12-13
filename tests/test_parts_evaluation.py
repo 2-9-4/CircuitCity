@@ -73,11 +73,13 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys, fa
     (tmp_path / "manifest.json").write_text(json.dumps({"documents": [{"id": "test", "mpn": "ABC"}]}))
     monkeypatch.setattr(module, "ROOT", tmp_path)
     calls = []
+    thinking_modes = []
     fail = [True]
 
     class Backend:
         def __init__(self, profile, **kwargs):
             self.profile = profile
+            thinking_modes.append(kwargs["thinking"])
 
         async def chat(self, request):
             calls.append(request)
@@ -162,6 +164,21 @@ def test_eval_cli_fail_fast_and_explicit_retry(tmp_path, monkeypatch, capsys, fa
     report.write_text(json.dumps(bad))
     with pytest.raises(ValueError,match="independent scoring"):
         compare.assess(report,policy,corpus=tmp_path)
+    # Reject invalid budgets before reaching the backend, and make think-on a
+    # separate benchmark identity rather than reusing think-off cached trials.
+    monkeypatch.setattr(sys, "argv", args + ["--output-tokens", "8192"])
+    with pytest.raises(SystemExit) as exc:
+        module.main()
+    assert exc.value.code == 2
+    assert len(calls) == 3
+    monkeypatch.setattr(sys, "argv", args + ["--think", "on", "--output-tokens", "2048",
+                                            "--max-new-cases", "1"])
+    assert module.main() == 1
+    assert len(calls) == 4 and thinking_modes[-1] == "on"
+    configs = [json.loads(path.read_text()) for path in tmp_path.glob("*/config.json")]
+    assert len(configs) == 2
+    assert len({c["profile"]["profile_id"] for c in configs}) == 2
+    assert {c["routing_contract"]["runtime"]["thinking"] for c in configs} == {"on", "off"}
 
 
 def test_line_addressing_does_not_make_wrong_claims_correct():

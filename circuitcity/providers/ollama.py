@@ -2,7 +2,7 @@
 from collections.abc import Callable
 import json
 import re
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -14,6 +14,7 @@ from circuitcity.providers.base import BackendError, ChatRequest, ChatResponse
 MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)?:[A-Za-z0-9_][A-Za-z0-9_.-]*")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 MAX_RESPONSE = 8 * 1024 * 1024
+ThinkingMode = Literal["off", "on", "default"]
 
 
 def local_origin(value: str) -> str:
@@ -80,7 +81,8 @@ class OllamaBackend:
     def __init__(self, profile: ExecutionProfile, *, endpoint: str = "http://127.0.0.1:11434",
                  cloud_disabled: bool = False,
                  transport: httpx.AsyncBaseTransport | None = None,
-                 diagnostic: Callable[[dict[str, Any]], None] | None = None) -> None:
+                 diagnostic: Callable[[dict[str, Any]], None] | None = None,
+                 thinking: ThinkingMode = "off") -> None:
         self._profile = profile
         self.origin = local_origin(endpoint)
         if not cloud_disabled:
@@ -93,6 +95,9 @@ class OllamaBackend:
         # Transport injection is only a trusted-host testing seam.
         self.transport = transport
         self.diagnostic = diagnostic
+        if thinking not in ("off", "on", "default"):
+            raise ValueError("Invalid direct thinking mode")
+        self.thinking: ThinkingMode = thinking
 
     @property
     def profile(self) -> ExecutionProfile:
@@ -161,14 +166,17 @@ class OllamaBackend:
             show = await self._request(client, "POST", "/api/show", {"model": self.profile.model})
             if _remote(show):
                 raise BackendError("NONLOCAL_OR_UNSUPPORTED_MODEL")
-            response = await self._request(client, "POST", "/api/chat", {
+            body: dict[str, Any] = {
                 "model": self.profile.model,
                 "messages": [{"role": "system", "content": request.system},
                              {"role": "user", "content": request.user}],
-                "format": request.schema, "stream": False, "think": False,
+                "format": request.schema, "stream": False,
                 "options": {"num_ctx": request.context_tokens,
                             "num_predict": request.output_tokens, "temperature": 0},
-            })
+            }
+            if self.thinking != "default":
+                body["think"] = self.thinking == "on"
+            response = await self._request(client, "POST", "/api/chat", body)
             if response.get("model") != self.profile.model:
                 raise BackendError("MODEL_IDENTITY_MISMATCH")
             message = response.get("message")
@@ -181,6 +189,7 @@ class OllamaBackend:
                     "done_reason": reason if isinstance(reason, str) and reason in
                     ("stop", "length", "load", "unload") else "other",
                     "requested_output_limit": request.output_tokens,
+                    "requested_thinking": self.thinking,
                     "input_tokens": _diagnostic_count(response.get("prompt_eval_count")),
                     "output_tokens": _diagnostic_count(response.get("eval_count")),
                     "content_chars": len(content) if isinstance(content, str) else 0,
