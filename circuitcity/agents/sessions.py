@@ -20,7 +20,7 @@ from circuitcity.agents.pi_runner import PiRunner
 from circuitcity.agents.isolation import BwrapIsolation
 from circuitcity.agents.process import AgentError
 from circuitcity.contracts.base import load_record, sha256
-from circuitcity.contracts.sessions import DecisionMemory, SessionScope, SessionState
+from circuitcity.contracts.sessions import DecisionMemory, DesignHandoff, SessionScope, SessionState
 from circuitcity.contracts.tasks import TaskResult
 from circuitcity.workflow.scheduler import Claim, Scheduler
 
@@ -108,11 +108,17 @@ class SessionStore:
 
     def create(self, scope: SessionScope, *, retain_days: int = 7, max_turns: int = 8) -> SessionState:
         """Explicit opt-in; no session is inferred from the current workspace."""
+        return self._create(scope, retain_days=retain_days, max_turns=max_turns)
+
+    def _create(self, scope: SessionScope, *, retain_days: int, max_turns: int,
+                decisions: tuple[DecisionMemory, ...] = (),
+                handoff: DesignHandoff | None = None) -> SessionState:
         if type(retain_days) is not int or not 1 <= retain_days <= 30:
             raise SessionError("SESSION_RETENTION_LIMIT")
         identity = uuid4()
         state = SessionState(session_id=identity, scope=scope, max_turns=max_turns,
-                             expires_at=time.time() + retain_days * 86400)
+                             expires_at=time.time() + retain_days * 86400,
+                             decisions=decisions, handoff=handoff)
         folder = self.root / str(identity)
         folder.mkdir(mode=0o700)
         self._save(folder, state)
@@ -174,6 +180,52 @@ class SessionStore:
             self._save(folder, state)
             return state
 
+    @staticmethod
+    def _decision_current(memory: DecisionMemory, scheduler: Scheduler) -> bool:
+        try:
+            accepted = scheduler.accepted(memory.accepted_task)
+        except ValueError:
+            return False
+        return (accepted.result_id == memory.accepted_result and accepted.proposal is not None
+                and accepted.proposal.payload == memory.accepted_artifact)
+
+    def handoff(self, request: DesignHandoff, runner: PiRunner, claim: Claim, *,
+                retain_days: int = 7, max_turns: int = 8) -> SessionState:
+        """Trusted host explicitly selects reviewed records for a NEW scoped session.
+
+        Never move opaque history or restore old permissions. Both the target claim
+        and the selected evidence must still be current; no cross-project transfer.
+        """
+        with self._lock(request.source_session) as folder:
+            state = self._load(folder)
+            self._generation(state, request.source_generation)
+            self._available(state)
+            target = request.target_scope
+            scheduler = runner.broker.scheduler
+            if target.project_id != state.scope.project_id:
+                raise SessionError("SESSION_HANDOFF_PROJECT_DENIED")
+            try:
+                scheduler.validate_claim(claim)
+                claim.spec.check_profile(runner.profile)
+                actual = SessionScope.for_task(claim.spec, runner.profile,
+                    role=target.role, workstream=target.workstream)
+            except ValueError:
+                raise SessionError("SESSION_HANDOFF_CLAIM_DENIED") from None
+            if actual != target or claim.spec.allow_paid or claim.spec.allow_native_account:
+                raise SessionError("SESSION_HANDOFF_SCOPE_DENIED")
+            by_id = {m.decision_id: m for m in state.decisions}
+            current = set(claim.spec.inputs.artifacts)
+            chosen = []
+            for identity in request.decision_ids:
+                memory = by_id.get(identity)
+                if (memory is None or not memory.sources.artifacts
+                        or not set(memory.sources.artifacts).issubset(current)
+                        or not self._decision_current(memory, scheduler)):
+                    raise SessionError("SESSION_HANDOFF_EVIDENCE_DENIED")
+                chosen.append(memory)
+            return self._create(target, retain_days=retain_days, max_turns=max_turns,
+                                decisions=tuple(chosen), handoff=request)
+
     def remember(self, identity: UUID, expected: int, memory: DecisionMemory,
                  scheduler: Scheduler) -> SessionState:
         """Only trusted host-reviewed decisions tied to an accepted task may be stored."""
@@ -186,9 +238,7 @@ class SessionStore:
                     or state.last_inputs is None or not memory.sources.artifacts
                     or not set(memory.sources.artifacts).issubset(state.last_inputs.artifacts)):
                 raise SessionError("SESSION_DECISION_EVIDENCE_DENIED")
-            accepted = scheduler.accepted(memory.accepted_task)
-            if (accepted.result_id != memory.accepted_result or accepted.proposal is None
-                    or accepted.proposal.payload != memory.accepted_artifact):
+            if not self._decision_current(memory, scheduler):
                 raise SessionError("SESSION_DECISION_EVIDENCE_DENIED")
             if len(state.decisions) >= 16 or any(d.decision_id == memory.decision_id for d in state.decisions):
                 raise SessionError("SESSION_DECISION_LIMIT_OR_DUPLICATE")
@@ -229,7 +279,8 @@ class SessionStore:
             # Preserve only memory that is still in the current authorized revision set.
             # Historical decisions remain available to the human in inspect(), not the model.
             current = set(claim.spec.inputs.artifacts)
-            memories = tuple(m for m in state.decisions if set(m.sources.artifacts).issubset(current))
+            memories = tuple(m for m in state.decisions if set(m.sources.artifacts).issubset(current)
+                             and self._decision_current(m, runner.broker.scheduler))
             prompt_memory = "\n".join(m.canonical_bytes().decode() for m in memories)
             checkpoint = PiCheckpoint(state.transcript.encode() if state.transcript else None)
             pending = state.model_copy(update={"pending_attempt": claim.attempt_id,

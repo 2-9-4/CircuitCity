@@ -11,7 +11,7 @@ from circuitcity.agents.pi_runner import PiRunner
 from circuitcity.agents.sessions import SessionError, SessionStore
 from circuitcity.contracts.artifacts import Artifact, ArtifactRef, ArtifactSet
 from circuitcity.contracts.base import sha256
-from circuitcity.contracts.sessions import DecisionMemory, SessionScope
+from circuitcity.contracts.sessions import DecisionMemory, DesignHandoff, SessionScope
 from circuitcity.tools.registry import Broker, ToolError
 from test_pi_runner import Harness
 
@@ -226,3 +226,42 @@ def test_sdk_fixture_resume(tmp_path, monkeypatch):
     final = store.inspect(initial.session_id)
     assert final.turns == 2
     assert len(h.requests) == 6
+
+
+def test_explicit_handoff_fresh_scope_and_current_evidence(tmp_path, monkeypatch):
+    h = Harness(tmp_path / "h", monkeypatch)
+    store = SessionStore(tmp_path / "sessions")
+    source = store.create(scope(h))
+    result = run(store, source, h, "private-opaque-marker").result
+    state = store.inspect(source.session_id)
+    memory = DecisionMemory(decision_id=uuid4(), decision="Reviewed engineering choice",
+        rationale="Synthetic fixture decision", sources=h.spec.inputs, accepted_task=h.spec.task_id,
+        accepted_result=result.result_id, accepted_artifact=result.proposal.payload)
+    saved = store.remember(source.session_id, state.generation, memory, h.scheduler)
+    next_claim(h, revise=False)
+    target = SessionScope.for_task(h.spec, h.p, role="review", workstream="fresh")
+    request = DesignHandoff(source_session=source.session_id, source_generation=saved.generation,
+        target_scope=target, decision_ids=(memory.decision_id,))
+    with pytest.raises(SessionError, match="GENERATION_STALE"):
+        store.handoff(request.model_copy(update={"source_generation":0}),h.runner,h.claim)
+    with pytest.raises(SessionError, match="HANDOFF_PROJECT_DENIED"):
+        store.handoff(request.model_copy(update={"target_scope":target.model_copy(
+            update={"project_id":uuid4()})}),h.runner,h.claim)
+    with pytest.raises(SessionError, match="HANDOFF_SCOPE_DENIED"):
+        store.handoff(request.model_copy(update={"target_scope":target.model_copy(
+            update={"profile_digest":"b"*64})}),h.runner,h.claim)
+    with pytest.raises(SessionError, match="HANDOFF_EVIDENCE_DENIED"):
+        store.handoff(request.model_copy(update={"decision_ids":(uuid4(),)}),h.runner,h.claim)
+    fresh = store.handoff(request,h.runner,h.claim)
+    assert fresh.session_id != source.session_id and fresh.generation == fresh.turns == 0
+    assert fresh.transcript is None and fresh.last_accepted_result is None
+    assert fresh.handoff == request and fresh.decisions == (memory,)
+    assert run(store,fresh,h).checkpoint_committed
+    final = store.inspect(fresh.session_id)
+    assert "Reviewed engineering choice" in final.transcript
+    assert "private-opaque-marker" not in final.transcript
+    assert store.inspect(source.session_id) == saved
+    next_claim(h)
+    target = SessionScope.for_task(h.spec,h.p,role="review",workstream="fresh")
+    with pytest.raises(SessionError, match="HANDOFF_EVIDENCE_DENIED"):
+        store.handoff(request.model_copy(update={"target_scope":target}),h.runner,h.claim)

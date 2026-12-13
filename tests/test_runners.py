@@ -241,7 +241,7 @@ def test_redirect_no_follow_and_no_fallback(tmp_path):
     registry = RunnerRegistry()
     registry.register(r)
     res = asyncio.run(registry.get(p.profile_id).run(claim(tmp_path, p)))
-    assert res.failure_code == "OLLAMA_HTTP_ERROR"
+    assert res.failure_code == "OLLAMA_HTTP_ERROR_VERSION_302"
     assert calls == ["127.0.0.1"]
     with pytest.raises(ValueError, match="no fallback"):
         registry.get(uuid4())
@@ -287,3 +287,30 @@ def test_mock_runner_scheduler(tmp_path):
     result = asyncio.run(runner.run(scheduler.claim()))
     assert result.status == "proposed"
     assert scheduler.complete(result) == "succeeded"
+
+
+@pytest.mark.parametrize("path,status,code", [
+    ("/api/version", 503, "OLLAMA_HTTP_ERROR_VERSION_503"),
+    ("/api/tags", 404, "OLLAMA_HTTP_ERROR_TAGS_404"),
+    ("/api/show", 400, "OLLAMA_HTTP_ERROR_SHOW_400"),
+    ("/api/chat", 500, "OLLAMA_HTTP_ERROR_CHAT_500"),
+])
+def test_http_error_safe_diagnostics(tmp_path, path, status, code):
+    p = profile()
+    server = Server()
+    calls = []
+
+    def handle(req):
+        calls.append(req.url.path)
+        if req.url.path == path:
+            return httpx.Response(status, json={"error": "PRIVATE_RESPONSE_BODY"})
+        return server.handle(req)
+
+    runner = DirectRunner(OllamaBackend(p, cloud_disabled=True,
+                          transport=httpx.MockTransport(handle)), operations())
+    result = asyncio.run(runner.run(claim(tmp_path, p)))
+    assert result.status == "failed" and result.failure_code == code
+    assert calls[-1] == path
+    assert calls.count(path) == 1
+    assert b"PRIVATE_RESPONSE_BODY" not in result.canonical_bytes()
+    assert result.provenance.usage.input_tokens is None

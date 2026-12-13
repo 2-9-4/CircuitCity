@@ -21,6 +21,12 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install '.[dev]'
+      - name: Install PDF fixture parser
+        run: |
+          if ! command -v pdftotext >/dev/null || ! command -v pdfinfo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
       - name: Lint and type check
         run: |
           .venv/bin/ruff check circuitcity tests benchmarks/run_fixtures.py

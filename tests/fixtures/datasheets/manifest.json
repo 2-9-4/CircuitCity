@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "documents": [
+    {
+      "id": "rp2040",
+      "filename": "rp2040-datasheet.pdf",
+      "manufacturer": "Raspberry Pi",
+      "mpn": "RP2040",
+      "kind": "datasheet",
+      "url": "https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf",
+      "query": "RP2040",
+      "distribution": "public",
+      "license": "CC-BY-ND-4.0",
+      "license_url": "https://www.raspberrypi.com/licensing/"
+    },
+    {
+      "id": "rp2350",
+      "filename": "rp2350-datasheet.pdf",
+      "manufacturer": "Raspberry Pi",
+      "mpn": "RP2350",
+      "kind": "datasheet",
+      "url": "https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf",
+      "query": "RP2350",
+      "distribution": "public",
+      "license": "CC-BY-ND-4.0",
+      "license_url": "https://www.raspberrypi.com/licensing/"
+    },
+    {
+      "id": "pico2",
+      "filename": "pico-2-datasheet.pdf",
+      "manufacturer": "Raspberry Pi",
+      "mpn": "Raspberry Pi Pico 2",
+      "kind": "datasheet",
+      "url": "https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf",
+      "query": "Pico",
+      "distribution": "public",
+      "license": "CC-BY-ND-4.0",
+      "license_url": "https://www.raspberrypi.com/licensing/"
+    },
+    {
+      "id": "rp2040-hardware",
+      "filename": "hardware-design-with-rp2040.pdf",
+      "manufacturer": "Raspberry Pi",
+      "mpn": "RP2040",
+      "kind": "application_note",
+      "url": "https://datasheets.raspberrypi.com/rp2040/hardware-design-with-rp2040.pdf",
+      "query": "RP2040",
+      "distribution": "public",
+      "license": "CC-BY-ND-4.0",
+      "license_url": "https://www.raspberrypi.com/licensing/"
+    },
+    {
+      "id": "stm32g031",
+      "filename": "stm32g031k8.pdf",
+      "manufacturer": "STMicroelectronics",
+      "mpn": "STM32G031K8T6",
+      "kind": "datasheet",
+      "url": "https://www.st.com/resource/en/datasheet/stm32g031k8.pdf",
+      "query": "STM32G031",
+      "distribution": "local",
+      "license": null,
+      "license_url": null
+    },
+    {
+      "id": "esp32c3",
+      "filename": "esp32-c3_datasheet_en.pdf",
+      "manufacturer": "Espressif Systems",
+      "mpn": "ESP32-C3",
+      "kind": "datasheet",
+      "url": "https://documentation.espressif.com/esp32-c3_datasheet_en.pdf",
+      "query": "ESP32",
+      "distribution": "local",
+      "license": null,
+      "license_url": null
+    },
+    {
+      "id": "tps62160",
+      "filename": "tps62160.pdf",
+      "manufacturer": "Texas Instruments",
+      "mpn": "TPS62160DSGR",
+      "kind": "datasheet",
+      "url": "https://www.ti.com/lit/ds/symlink/tps62160.pdf",
+      "query": "TPS62160",
+      "distribution": "local",
+      "license": null,
+      "license_url": null
+    },
+    {
+      "id": "tlv755p",
+      "filename": "tlv755p.pdf",
+      "manufacturer": "Texas Instruments",
+      "mpn": "TLV75533PDBVR",
+      "kind": "datasheet",
+      "url": "https://www.ti.com/lit/ds/symlink/tlv755p.pdf",
+      "query": "TLV755P",
+      "distribution": "local",
+      "license": null,
+      "license_url": null
+    },
+    {
+      "id": "dmg2305ux",
+      "filename": "DMG2305UX.pdf",
+      "manufacturer": "Diodes Incorporated",
+      "mpn": "DMG2305UX",
+      "kind": "datasheet",
+      "url": "https://www.diodes.com/datasheet/download/DMG2305UX.pdf",
+      "query": "DMG2305UX",
+      "distribution": "local",
+      "license": null,
+      "license_url": null
+    }
+  ]
+}

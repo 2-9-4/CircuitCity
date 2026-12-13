@@ -41,11 +41,25 @@ class DecisionMemory(Record):
     decision_id: UUID
     decision: Annotated[Text, Field(max_length=2048)]
     rationale: Annotated[Text, Field(max_length=4096)]
-    open_questions: tuple[Annotated[Text, Field(max_length=512)], ...] = ()
+    open_questions: Annotated[tuple[Annotated[Text, Field(max_length=512)], ...], Field(max_length=16)] = ()
     sources: ArtifactSet
     accepted_task: UUID
     accepted_result: UUID
     accepted_artifact: ArtifactRef
+
+
+class DesignHandoff(Record):
+    """Explicit host-reviewed selection, never a copy of opaque session history."""
+    source_session: UUID
+    source_generation: Count
+    target_scope: SessionScope
+    decision_ids: Annotated[tuple[UUID, ...], Field(min_length=1, max_length=16)]
+
+    @model_validator(mode="after")
+    def unique(self) -> "DesignHandoff":
+        if len(set(self.decision_ids)) != len(self.decision_ids):
+            raise ValueError("Duplicate handoff decision")
+        return self
 
 
 class SessionState(Record):
@@ -64,6 +78,7 @@ class SessionState(Record):
     transcript: str | None = None
     transcript_sha256: Digest | None = None
     decisions: tuple[DecisionMemory, ...] = ()
+    handoff: DesignHandoff | None = None
 
     @model_validator(mode="after")
     def coherent(self) -> "SessionState":

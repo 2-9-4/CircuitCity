@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "benchmark": "benchmarks/run_pi.py --persistent",
+  "provenance": "operator-pasted terminal JSON; original local file not byte-verified",
+  "tested_implementation": "84d510d15ccdd8f69fc07cd16fc43a1b86e004a3",
+  "profile": {
+    "engine": "pi",
+    "engine_version": "1.10.0",
+    "backend": "ollama_local",
+    "backend_version": "0.40.22",
+    "model": "nemotron-3.5-bolt:e4b",
+    "model_revision": "69f2be39b309ade35ef04ee02507915f4cd839f6631e14425146cb6c9df3bd39",
+    "context_tokens": 8192
+  },
+  "status": "succeeded",
+  "generation": 2,
+  "accepted_turns": 2,
+  "previous_token_denied": true,
+  "transcript_sha256": "82fc3d1615d1e06bda605b2d68bbbca437b74b76fc0ed18dc252722117b6abd8",
+  "started_at": "2026-12-13T08:53:52.363648Z",
+  "finished_at": "2026-12-13T08:54:02.364416Z",
+  "turns": [
+    {
+      "turn": 1,
+      "source": {
+        "artifact_id": "2b8f3af8-ecb1-46f5-bf05-65245224e209",
+        "sha256": "0682c5f2076f099c34cfdd15a9e063849ed437a49677e6fcc5b4198c76575be5"
+      },
+      "result_id": "e425a1fd-e31e-436d-952f-2e5315f57af9",
+      "attempt_id": "43524ae4-7c5d-4ebb-be09-698c90c633f5",
+      "proposal_sha256": "01870e9bb6a0692f282d1db2e1c7b369341565508f77b0e283fcb5bc2624cc34",
+      "input_tokens": 4396,
+      "output_tokens": 494,
+      "elapsed_ms": 4761,
+      "requests": [
+        {
+          "input_tokens": 1103,
+          "output_tokens": 143,
+          "finish_reason": "tool_calls",
+          "reasoning_effort": "none",
+          "reasoning_chars": 0,
+          "content_chars": 0,
+          "http_status": 200,
+          "tool_call_fragments": 1
+        },
+        {
+          "input_tokens": 1466,
+          "output_tokens": 187,
+          "finish_reason": "tool_calls",
+          "reasoning_effort": "none",
+          "reasoning_chars": 0,
+          "content_chars": 0,
+          "http_status": 200,
+          "tool_call_fragments": 1
+        },
+        {
+          "input_tokens": 1827,
+          "output_tokens": 164,
+          "finish_reason": "tool_calls",
+          "reasoning_effort": "none",
+          "reasoning_chars": 0,
+          "content_chars": 0,
+          "http_status": 200,
+          "tool_call_fragments": 1
+        }
+      ],
+      "checkpoint_committed": true,
+      "status": "succeeded",
+      "tool_calls": [
+        {
+          "name": "read_artifact_v1",
+          "status": "ok"
+        },
+        {
+          "name": "propose_patch_v1",
+          "status": "ok"
+        },
+        {
+          "name": "submit_result_v1",
+          "status": "ok"
+        }
+      ],
+      "checks": [
+        {
+          "check_id": "fixture",
+          "implementation_version": "1",
+          "status": "passed",
+          "findings": []
+        }
+      ]
+    },
+    {
+      "turn": 2,
+      "source": {
+        "artifact_id": "2b8f3af8-ecb1-46f5-bf05-65245224e209",
+        "sha256": "1e4de31f94535968f4e4ca8fd577a4598e984bc5c89dae095924e944c121c7a3"
+      },
+      "result_id": "9f6f374e-672d-410d-ab1a-a70607413535",
+      "attempt_id": "24c354ba-1bd1-4488-bef4-7363d0528159",
+      "proposal_sha256": "241f0f0ec9a0cabe1798f7867e3665699a0b99b07d78c5d0ed5cdee71a6e35a1",
+      "input_tokens": 9466,
+      "output_tokens": 495,
+      "elapsed_ms": 5220,
+      "requests": [
+        {
+          "input_tokens": 2790,
+          "output_tokens": 143,
+          "finish_reason": "tool_calls",
+          "reasoning_effort": "none",
+          "reasoning_chars": 0,
+          "content_chars": 0,
+          "http_status": 200,
+          "tool_call_fragments": 1
+        },
+        {
+          "input_tokens": 3157,
+          "output_tokens": 187,
+          "finish_reason": "tool_calls",
+          "reasoning_effort": "none",
+          "reasoning_chars": 0,
+          "content_chars": 0,
+          "http_status": 200,
+          "tool_call_fragments": 1
+        },
+        {
+          "input_tokens": 3519,
+          "output_tokens": 165,
+          "finish_reason": "tool_calls",
+          "reasoning_effort": "none",
+          "reasoning_chars": 0,
+          "content_chars": 0,
+          "http_status": 200,
+          "tool_call_fragments": 1
+        }
+      ],
+      "checkpoint_committed": true,
+      "status": "succeeded",
+      "tool_calls": [
+        {
+          "name": "read_artifact_v1",
+          "status": "ok"
+        },
+        {
+          "name": "propose_patch_v1",
+          "status": "ok"
+        },
+        {
+          "name": "submit_result_v1",
+          "status": "ok"
+        }
+      ],
+      "checks": [
+        {
+          "check_id": "fixture",
+          "implementation_version": "1",
+          "status": "passed",
+          "findings": []
+        }
+      ]
+    }
+  ],
+  "production_qualified": false,
+  "ci_run_id": 49082331824
+}
