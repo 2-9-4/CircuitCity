@@ -2,7 +2,7 @@
 
 Decision 2026-12-12. Use the official Pi SDK, pinned initially to @earendil-works/pi-coding-agent 1.10.0 (Node >=22.19). Keep Python and the deterministic scheduler; do not build or maintain a second production reasoning loop. The direct Ollama path (#5) remains for T1. Pi plus local Ollama is the single active multi-turn path. Nemotron Bolt E4B is the first candidate after the native model screen (#44); LFM2.5 is a secondary candidate. No model is qualified by that screen alone.
 
-Prior Codex/Claude CLI adapters, smoke reports, isolation and gateway experiments live in draft PR #42, branch issue-6-agent-runners at 931f7c3. They are not merged, not required dependencies, and not supported parity paths. Historic execution profile identifiers are retained for records. Generic isolated subprocess and local gateway pieces were reused and simplified. Native accounts and metered/remote inference remain disabled. Pi-supported providers can be enabled later with explicit policy, entitlement and qualification; no silent fallback.
+Prior Codex/Claude CLI adapters, smoke reports, isolation and gateway experiments live in archived PR #42, branch issue-6-agent-runners at 931f7c3. They are not merged, not required dependencies, and not supported parity paths. Historic execution profile identifiers are retained for records. Generic isolated subprocess and local gateway pieces were reused and simplified. Native accounts and metered/remote inference remain disabled. Pi-supported providers can be enabled later with explicit policy, entitlement and qualification; no silent fallback.
 
 ## Boundary
 
@@ -23,10 +23,25 @@ DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | python -c 'import sys,json;
 python benchmarks/run_pi.py --model "$MODEL" --digest "$DIGEST" --ollama-version "$VERSION" --confirm-cloud-disabled
 ```
 
-The npm manifest pins the direct SDK version; transitive dependencies must be captured in a lockfile before release. Runtime does not install or update packages. Node is resolved automatically and, when outside system paths, only its executable file is mounted read-only. This covers typical nvm/fnm/asdf and standalone Node installations without mounting the user's configuration or home. If a custom Node build depends on non-system libraries, pass only those exact read-only runtime files/directories with `--runtime-root`. Do not mount all of home or the repository. No fallback to unsandboxed mode. The benchmark checks real read/stage/submit, current artifact reference and independent acceptance; report in /tmp/cc-pi-smoke-*. Fixture mock tests exercise Python adapter and gateway but do not prove actual Pi/Ollama compatibility. First real smoke still required, then #43 two-task resume and #7 expanded qualification.
+The npm manifest pins the direct SDK version; transitive dependencies must be captured in a lockfile before release. Runtime does not install or update packages. Node is resolved automatically and, when outside system paths, only its executable file is mounted read-only. This covers typical nvm/fnm/asdf and standalone Node installations without mounting the user's configuration or home. If a custom Node build depends on non-system libraries, pass only those exact read-only runtime files/directories with `--runtime-root`. Do not mount all of home or the repository. No fallback to unsandboxed mode. The benchmark checks real read/stage/submit, current artifact reference and independent acceptance; report in /tmp/cc-pi-smoke-*. Fixture mock tests exercise Python adapter and gateway but do not prove actual Pi/Ollama compatibility. First real smoke passed (see below); #43 two-task resume and #7 expanded qualification remain.
 
 Official references: https://docs.pi.dev/latest/sdk ; https://docs.pi.dev/latest/models ; https://docs.pi.dev/latest/models-configuration ; https://docs.pi.dev/latest/message-types .
 
 CI also has a separate opt-in SDK fixture job: dependency installation is explicit, then the real SDK runs against deterministic local model responses in a disconnected network namespace. It is a protocol/loop test, not a real Ollama model or Bubblewrap qualification.
 
 The real Nemotron smoke first reached the SDK and Ollama but consumed all 512 output tokens with no broker calls (operator report, 2026-12-12). The previous gateway omitted the explicit reasoning-off request. The updated report records provider finish reason, content/reasoning character counts and tool-call fragment count, never raw text or arguments. The requested thinking policy is fixed to off for this local profile; higher reasoning levels would require a separately qualified configuration. See https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx .
+
+## First real local Pi smoke — PASS
+
+Operator-provided terminal report following commit `669b43b` (Pi SDK 1.10.0, Node 24.22.2 from the preceding installation, Nemotron 3.5 Bolt E4B local Ollama; full installed model digest and daemon version are pinned at execution and stored in the original local report, but are not visible in this terminal excerpt). Default 512-token request cap was retained. The initial run before explicit reasoning-off exhausted 512 output tokens with zero calls; the post-fix run completed all three required broker calls and the independent scheduler fixture check.
+
+| Turn | Prompt tokens (incremental request usage) | Generated tokens | Tool | Result |
+|---|---:|---:|---|---|
+| 1 | 1,032 | 145 | read_artifact_v1 | ok |
+| 2 | 1,401 | 180 | propose_patch_v1 | ok |
+| 3 | 1,756 | 165 | submit_result_v1 | ok |
+| Total | 4,189 | 490 | 3 calls | accepted |
+
+Total elapsed: 4,700 ms. Every inference returned HTTP 200, finish reason tool_calls, no reported prose or reasoning characters, and one tool-call fragment. Worker exited zero; fixture check passed with no findings. Reported cost: zero API microdollars (local compute, not a measurement of electricity cost). This is a single real-model runtime smoke, not production task-family qualification or a controlled model-performance comparison. No durable sessions tested yet. Full original report, package-lock.json from the installed worker and exact daemon/model identity remain to be captured for reproducibility. Do not infer unseen metadata.
+
+CI at the implementation commit: [49081121554](https://github.com/2-9-4/CircuitCity/actions/runs/49081121554), Python 3.10/3.12 offline jobs and actual Pi SDK local fixture all passed.
