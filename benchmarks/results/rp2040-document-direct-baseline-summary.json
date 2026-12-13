@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "run_id": "3360811a51048a552bb4710535252c77b5631cdae3c103845c2de87e03d76c98",
+  "runner_commit": "de6e2bf857d91c9aa0a7b0f7a4e3c4f7bb056691",
+  "source_report_sha256": "a6938824be55ed6bd2dc0c5a86d39713070258d4db254b7161102c18efbc5ba4",
+  "previous_partial_report_sha256": "51f5006775cc34200fdd14302049d0f65229d95053c4248fc19eac3d6cf22686",
+  "previous_eight_batch_records_unchanged": true,
+  "provenance": "Summary calculated from operator-uploaded report(2).json; original report not included. Runtime configuration supplied by preceding operator command, not independently verified against config.json.",
+  "qualification": false,
+  "semantic_score": null,
+  "full_document_pages": 615,
+  "distinct_supplied_pages": 90,
+  "expected_fields": 23,
+  "attempted_batches": 10,
+  "structurally_valid_batches": 8,
+  "field_status_counts": {
+    "found": 7,
+    "partial": 6,
+    "insufficient_evidence": 4,
+    "failed": 6
+  },
+  "claim_count": 47,
+  "reported_input_tokens": 63096,
+  "reported_output_tokens": 14603,
+  "usage_bearing_batches": 9,
+  "total_elapsed_ms": 127838,
+  "elapsed_definition": "Sum of batch wall times, not whole command including PDF indexing or inter-run downtime",
+  "batches": [
+    {
+      "batch_id": "identity-1",
+      "elapsed_ms": 18777,
+      "input_tokens": 8777,
+      "output_tokens": 1695,
+      "failure_code": null
+    },
+    {
+      "batch_id": "identity-2",
+      "elapsed_ms": 9884,
+      "input_tokens": 5883,
+      "output_tokens": 1128,
+      "failure_code": null
+    },
+    {
+      "batch_id": "power-1",
+      "elapsed_ms": 13720,
+      "input_tokens": 7782,
+      "output_tokens": 1819,
+      "failure_code": "FIELD_COVERAGE"
+    },
+    {
+      "batch_id": "power-2",
+      "elapsed_ms": 13756,
+      "input_tokens": 7850,
+      "output_tokens": 1762,
+      "failure_code": null
+    },
+    {
+      "batch_id": "clock_reset-1",
+      "elapsed_ms": 19568,
+      "input_tokens": 7953,
+      "output_tokens": 3031,
+      "failure_code": null
+    },
+    {
+      "batch_id": "clock_reset-2",
+      "elapsed_ms": 6061,
+      "input_tokens": 3808,
+      "output_tokens": 624,
+      "failure_code": null
+    },
+    {
+      "batch_id": "memory_interfaces-1",
+      "elapsed_ms": 19377,
+      "input_tokens": 7194,
+      "output_tokens": 2503,
+      "failure_code": null
+    },
+    {
+      "batch_id": "memory_interfaces-2",
+      "elapsed_ms": 6558,
+      "input_tokens": null,
+      "output_tokens": null,
+      "failure_code": "OLLAMA_HTTP_ERROR_CHAT_500"
+    },
+    {
+      "batch_id": "memory_interfaces-3",
+      "elapsed_ms": 9689,
+      "input_tokens": 5449,
+      "output_tokens": 1028,
+      "failure_code": null
+    },
+    {
+      "batch_id": "applicability-1",
+      "elapsed_ms": 10448,
+      "input_tokens": 8400,
+      "output_tokens": 1013,
+      "failure_code": null
+    }
+  ],
+  "review_observations": [
+    "DMA answer reports reusable IP maximum 16, not instantiated RP2040 channel count; its evidence is IP configuration text, not device-specific count.",
+    "All three intended negative applicability fields returned insufficient_evidence; not proof of absence from entire PDF.",
+    "Original citation, rating-class, field coverage and retrieval defects remain."
+  ]
+}
