@@ -149,3 +149,42 @@ Chunked v2 CUDA preparation: operator reports 24.29 s conversion + 0.89 s
 Markdown for pages 1-32 and 7.80 s + 0.81 s for pages 33-64. One table cell
 matching warning dropped 8 of 22 PDF cells. Full cache and output parity
 are not yet verified. Preserve the accurate table mode for this comparison.
+
+## Section/table retrieval ablation (v2)
+
+The preparation script and checkpoint recipe are unchanged. Both existing
+complete caches work; no Docling import or reparse is needed for inference.
+The separate runner indexes source section windows and exact uniquely
+aligned Docling Markdown table rows, ranks with BM25 across each field's
+queries, and admits bounded adjacent-page windows. Unaligned or ambiguous
+table rows are not mapped; original source passages remain searchable.
+Only original line IDs are citable. Default evidence budget is 18,000 bytes.
+All results use the unchanged V3 validator.
+
+    CACHE="$PWD/.cache/docling"
+    WORK="$CACHE/runs/section-table-v2"
+    VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | jq -r .version)
+    for MODEL in qwen3.5:4b nemotron-3.5-bolt:e4b; do
+      DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | jq -r --arg m "$MODEL" '.models[] | select(.name==$m) | .digest')
+      python -m benchmarks.run_document_eval_docling_v2 --cache "$CACHE/parsed" \
+        --work "$WORK" --model "$MODEL" --digest "$DIGEST" --version "$VERSION" \
+        --confirm-cloud-disabled --batch-id identity-2 --batch-id power-1
+    done
+
+Then repeat with --deterministic --recover (distinct run fingerprint).
+The optional deterministic adapter proposes explicit supply min/max rows with
+symbol, units, rating category and no ambiguous extra columns. It does not
+claim table completeness or skip all model work; candidates use the same
+validator and conservative merge. The recovery pass uses the existing
+host-defined unresolved-member planner and novel evidence preference;
+at most one additional request per batch, within the shared wall deadline.
+Initial answers, deterministic candidates, recovery answers, per-call usage,
+evidence text and changes are preserved. Input/output token budgets are per
+call; enabling recovery can double the total token budget. A partial run
+exits nonzero. Graph is intentionally not part of this ablation.
+
+Limitations: exact single-line row alignment misses wrapped or reordered
+cells, section windows are heuristic, adjacent pages are not merged into
+a single table, and deterministic extraction only handles a narrow supply
+table schema. The index is rebuilt in memory from persistent parsed caches
+on each run. No profile is qualified and no evidence guards are relaxed.
