@@ -66,7 +66,7 @@ def main():
         parser.error("Install Node.js >=22.19, Pi SDK and confirm Ollama cloud disabled")
     worker = args.worker_dir.resolve()
     if not (worker / "node_modules/@earendil-works/pi-coding-agent/package.json").is_file():
-        parser.error("Install the pinned Pi worker dependencies first: npm install --prefix pi-worker --ignore-scripts")
+        parser.error("Install the pinned Pi worker dependencies first: npm ci --prefix pi-worker --ignore-scripts")
     binary = Path(args.node).resolve()
     isolation = BwrapIsolation(runtime_roots=(*args.runtime_root, worker))
     profile = ExecutionProfile(profile_id=uuid4(), engine="pi", engine_version=PI_VERSION,

@@ -16,14 +16,14 @@ Install Node.js >=22.19 and Bubblewrap separately. Use existing narrow Ubuntu na
 
 ```sh
 node --version
-npm install --prefix pi-worker --ignore-scripts
+npm ci --prefix pi-worker --ignore-scripts
 MODEL=nemotron-3.5-bolt:e4b
 VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | python -c 'import sys,json; print(json.load(sys.stdin)["version"])')
 DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | python -c 'import sys,json; print(next(m["digest"] for m in json.load(sys.stdin)["models"] if m["name"] == sys.argv[1]))' "$MODEL")
 python benchmarks/run_pi.py --model "$MODEL" --digest "$DIGEST" --ollama-version "$VERSION" --confirm-cloud-disabled
 ```
 
-The npm manifest pins the direct SDK version; transitive dependencies must be captured in a lockfile before release. Runtime does not install or update packages. Node is resolved automatically and, when outside system paths, only its executable file is mounted read-only. This covers typical nvm/fnm/asdf and standalone Node installations without mounting the user's configuration or home. If a custom Node build depends on non-system libraries, pass only those exact read-only runtime files/directories with `--runtime-root`. Do not mount all of home or the repository. No fallback to unsandboxed mode. The benchmark checks real read/stage/submit, current artifact reference and independent acceptance; report in /tmp/cc-pi-smoke-*. Fixture mock tests exercise Python adapter and gateway but do not prove actual Pi/Ollama compatibility. First real smoke passed (see below); #43 two-task resume and #7 expanded qualification remain.
+The npm manifest and checked-in package-lock.json pin the direct SDK and transitive dependencies. Use npm ci with install scripts disabled. Runtime does not install or update packages. Node is resolved automatically and, when outside system paths, only its executable file is mounted read-only. This covers typical nvm/fnm/asdf and standalone Node installations without mounting the user's configuration or home. If a custom Node build depends on non-system libraries, pass only those exact read-only runtime files/directories with `--runtime-root`. Do not mount all of home or the repository. No fallback to unsandboxed mode. The benchmark checks real read/stage/submit, current artifact reference and independent acceptance; report in /tmp/cc-pi-smoke-*. Fixture mock tests exercise Python adapter and gateway but do not prove actual Pi/Ollama compatibility. First real smoke passed (see below); #43 two-task resume and #7 expanded qualification remain.
 
 Official references: https://docs.pi.dev/latest/sdk ; https://docs.pi.dev/latest/models ; https://docs.pi.dev/latest/models-configuration ; https://docs.pi.dev/latest/message-types .
 
@@ -33,7 +33,7 @@ The real Nemotron smoke first reached the SDK and Ollama but consumed all 512 ou
 
 ## First real local Pi smoke — PASS
 
-Operator-provided terminal report following commit `669b43b` (Pi SDK 1.10.0, Node 24.22.2 from the preceding installation, Nemotron 3.5 Bolt E4B local Ollama; full installed model digest and daemon version are pinned at execution and stored in the original local report, but are not visible in this terminal excerpt). Default 512-token request cap was retained. The initial run before explicit reasoning-off exhausted 512 output tokens with zero calls; the post-fix run completed all three required broker calls and the independent scheduler fixture check.
+Operator-provided terminal report following commit `669b43b` (Pi SDK 1.10.0, Node 24.22.2 from the preceding installation, Nemotron 3.5 Bolt E4B local Ollama; Ollama 0.40.22, full model digest 69f2be39b309ade35ef04ee02507915f4cd839f6631e14425146cb6c9df3bd39). Default 512-token request cap was retained. The initial run before explicit reasoning-off exhausted 512 output tokens with zero calls; the post-fix run completed all three required broker calls and the independent scheduler fixture check.
 
 | Turn | Prompt tokens (incremental request usage) | Generated tokens | Tool | Result |
 |---|---:|---:|---|---|
@@ -42,6 +42,11 @@ Operator-provided terminal report following commit `669b43b` (Pi SDK 1.10.0, Nod
 | 3 | 1,756 | 165 | submit_result_v1 | ok |
 | Total | 4,189 | 490 | 3 calls | accepted |
 
-Total elapsed: 4,700 ms. Every inference returned HTTP 200, finish reason tool_calls, no reported prose or reasoning characters, and one tool-call fragment. Worker exited zero; fixture check passed with no findings. Reported cost: zero API microdollars (local compute, not a measurement of electricity cost). This is a single real-model runtime smoke, not production task-family qualification or a controlled model-performance comparison. No durable sessions tested yet. Full original report, package-lock.json from the installed worker and exact daemon/model identity remain to be captured for reproducibility. Do not infer unseen metadata.
+Total elapsed: 4,700 ms. Every inference returned HTTP 200, finish reason tool_calls, no reported prose or reasoning characters, and one tool-call fragment. Worker exited zero; fixture check passed with no findings. Reported cost: zero API microdollars (local compute, not a measurement of electricity cost). This is a single real-model runtime smoke, not production task-family qualification or a controlled model-performance comparison. No durable sessions tested yet. Original operator report and generated lockfile are now committed byte-for-byte; exact daemon/model identity is verified from the report.
 
 CI at the implementation commit: [49081121554](https://github.com/2-9-4/CircuitCity/actions/runs/49081121554), Python 3.10/3.12 offline jobs and actual Pi SDK local fixture all passed.
+
+### Reproducibility records
+
+- Original fixture report: `benchmarks/results/pi-nemotron-first-smoke-report.json`, SHA-256 `6d3903718006c83b09302cad673ed35e2032b86c75c57749973cddee6f33ba19`.
+- Installed dependency lockfile: `pi-worker/package-lock.json`, SHA-256 `d79810cabe5d9499fb3db03316226cdc32bbee3f2dce3a65d41c74eaa6c74d50`. Contains 121 dependency entries, all registry.npmjs.org URLs with integrity hashes. Exact uploaded bytes retained. CI uses npm ci --ignore-scripts. The operator's earlier npm audit reported two low-severity vulnerabilities; advisory details were not supplied. No forced dependency upgrades or claim of a clean security audit.

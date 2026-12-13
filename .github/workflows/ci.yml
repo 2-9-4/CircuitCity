@@ -48,7 +48,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install '.[dev]'
-          npm install --prefix pi-worker --ignore-scripts --no-audit --no-fund
+          npm ci --prefix pi-worker --ignore-scripts --no-audit --no-fund
           node --check pi-worker/worker.mjs
       - name: Real SDK against deterministic local provider (network isolated)
         run: |
