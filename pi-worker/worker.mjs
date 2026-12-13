@@ -1,5 +1,5 @@
 // Thin Pi SDK adapter. Pi, not CircuitCity, runs the tool/assistant loop.
-import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createConnection } from "node:net";
 import {
@@ -107,9 +107,17 @@ try {
     getAppendSystemPrompt: () => [], getAppendSystemPromptSources: () => [],
     extendResources: () => {}, reload: async () => {}
   };
+  let manager = SessionManager.inMemory(process.cwd());
+  if (cfg.persistent) {
+    const dir = cfg.session_dir;
+    const input = join(dir, "session-input.jsonl");
+    const history = join(dir, "history");
+    mkdirSync(history, { recursive: true, mode: 0o700 });
+    manager = existsSync(input) ? SessionManager.open(input, history) : SessionManager.create("/tmp", history);
+  }
   ({ session } = await createAgentSession({
     cwd: process.cwd(), agentDir, model, modelRuntime, thinkingLevel: "off",
-    resourceLoader, sessionManager: SessionManager.inMemory(process.cwd()),
+    resourceLoader, sessionManager: manager,
     settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } }),
     tools: names, customTools
   }));
@@ -126,6 +134,11 @@ try {
   });
   await session.prompt(cfg.prompt);
   if (inferenceFailed && !sealed) throw new Error(truncated ? "PI_GENERATION_TRUNCATED" : "PI_INFERENCE_FAILED");
+  if (cfg.persistent && sealed) {
+    const file = session.sessionFile;
+    if (!file || statSync(file).size > 512 * 1024) throw new Error("PI_SDK_ERROR");
+    writeFileSync(join(cfg.session_dir, "session-output.jsonl"), readFileSync(file), { mode: 0o600 });
+  }
   // The trusted host verifies the actual sealed artifact, not this boolean.
   process.stdout.write(JSON.stringify({ ok: true, version }) + "\n");
 } catch (e) {
