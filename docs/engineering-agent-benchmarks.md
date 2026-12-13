@@ -204,3 +204,25 @@ No implicit recovery on navigation failure, no gold page hints or cloud.
 Native token usage is checked after generation; the reservation is not a
 tokenizer-based preflight. This mode changes the task prompt and tool contract,
 so it must be compared as a distinct recipe, not merged with prior reports.
+
+
+### V4 native-final first local run and preload
+
+Identity-2 completed in 7.121 s (six Pi requests, one native extraction;
+29,847 reported input and 438 output tokens). All five members rejected for
+INVALID_LINE_ID: the model included prose and bracketed IDs in evidence.
+Package and pin count proposals were plausible, but body dimensions 6.0/7.75
+mm were incorrect. It had only page 584 lines 11–34 and page 585 lines 25–70,
+and one UNKNOWN_TABLE denial. No semantic qualification. The native-final
+grammar now constrains citation syntax and its prompt explicitly separates
+source IDs, qualifiers and labelled package-body dimensions. No automatic
+citation rewriting or evidence acceptance relaxation.
+
+V4 local gateway now preloads an unloaded pinned local model via a host-owned
+empty /api/chat request with the requested num_ctx and 10-minute keep_alive.
+It checks the actual allocation and digest immediately afterward. Already
+loaded mismatches still fail; no service-wide settings changed. Load events
+are recorded separately from inference calls; load time counts against the
+batch deadline. Subsequent requests still check live context. Concurrent
+clients can still evict/change the model; no guarantee of exclusive use.
+See https://docs.ollama.com/faq#how-can-i-preload-a-model-into-ollama-to-get-faster-response-times.

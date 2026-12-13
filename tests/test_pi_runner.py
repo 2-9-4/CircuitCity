@@ -447,3 +447,33 @@ def test_gateway_context_exhaustion_rejects_result(tmp_path,monkeypatch):
             c.post("http://localhost/v1/chat/completions",json=body()|{"stream":False})
         assert usage.failure=="OLLAMA_CONTEXT_EXHAUSTED"
         assert usage.requests==usage.completed==1
+
+
+def test_gateway_preloads_only_unloaded_model(tmp_path,monkeypatch):
+    monkeypatch.setattr("circuitcity.agents.isolation.verify_local",lambda *a:None)
+    calls=[]
+    loaded=False
+    events=[]
+    def upstream(req):
+        nonlocal loaded
+        calls.append(req.url.path)
+        if req.url.path=="/api/ps":
+            return httpx.Response(200,json={"models":[{"name":MODEL,"digest":"a"*64,
+                "context_length":8192}] if loaded else []})
+        if req.url.path=="/api/chat":
+            assert json.loads(req.content)=={"model":MODEL,"messages":[],"stream":False,
+                "options":{"num_ctx":8192},"keep_alive":"10m"}
+            loaded=True
+            return httpx.Response(200,json={"model":MODEL,"done":True,"done_reason":"load"})
+        assert loaded
+        return httpx.Response(200,json={"usage":{"prompt_tokens":10,"completion_tokens":20}})
+    with local_gateway(tmp_path/"gateway.sock",profile(),"http://127.0.0.1:11434",grants=TOOLS,
+                       input_limit=100,output_limit=70,per_turn=50,max_requests=3,
+                       deadline=time.time()+10,transport=httpx.MockTransport(upstream),
+                       required_context=8192,preload_unloaded=True,diagnostic=events.append) as usage:
+        with httpx.Client(transport=httpx.HTTPTransport(uds=str(tmp_path/"gateway.sock"))) as c:
+            for _ in range(2):
+                assert c.post("http://localhost/v1/chat/completions",json=body()|{"stream":False}).status_code==200
+        assert usage.requests==usage.completed==2
+        assert calls.count("/api/chat")==1
+        assert len([e for e in events if e.get("code")=="OLLAMA_MODEL_PRELOADED"])==1

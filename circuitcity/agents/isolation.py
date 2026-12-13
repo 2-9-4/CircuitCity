@@ -203,7 +203,8 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                   per_turn: int, max_requests: int, deadline: float,
                   diagnostic: Callable[[dict[str, Any]], None] | None = None,
                   transport: httpx.BaseTransport | None = None,
-                  required_context: int | None = None) -> Iterator[GatewayUsage]:
+                  required_context: int | None = None,
+                  preload_unloaded: bool = False) -> Iterator[GatewayUsage]:
     verify_local(profile, endpoint, deadline)
     origin = local_origin(endpoint)
     assert profile.model is not None
@@ -220,7 +221,27 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
     def check_context(client: httpx.Client, phase: str, observed: Any = None) -> None:
         if required_context is None:
             return
-        actual = loaded_context(client, origin, profile)
+        try:
+            actual = loaded_context(client, origin, profile)
+        except AgentError as exc:
+            if str(exc)!="OLLAMA_MODEL_NOT_LOADED" or not preload_unloaded or phase!="before_request":
+                raise
+            # Only a host-constructed empty load request after installed-model
+            # preflight. No prompt, generated answer, downloads or agent options.
+            start = time.monotonic()
+            try:
+                response = client.post(origin + "/api/chat", json={
+                    "model": model, "messages": [], "stream": False,
+                    "options": {"num_ctx": required_context}, "keep_alive": "10m"})
+                response.raise_for_status()
+                loaded = response.json()
+                if (loaded.get("model") != model or loaded.get("done") is not True
+                        or loaded.get("done_reason") != "load" or loaded.get("error")):
+                    raise AgentError("OLLAMA_PRELOAD_INVALID_RESPONSE")
+            except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+                raise AgentError("OLLAMA_PRELOAD_FAILED") from None
+            event("OLLAMA_MODEL_PRELOADED", 200, elapsed_ms=round((time.monotonic()-start)*1000))
+            actual = loaded_context(client, origin, profile)
         event("OLLAMA_CONTEXT_OBSERVED", 200, phase=phase,
               actual_context=actual, required_context=required_context)
         # Exact allocation keeps benchmark configurations comparable.

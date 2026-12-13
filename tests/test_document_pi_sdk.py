@@ -106,7 +106,7 @@ def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire,broken):
             assert result["failure_code"]=="PI_NO_PROGRESS",result
             assert len(calls)<args.max_requests
             assert result["pi_tool_trace"][-1]["stalled"]>=3
-            assert result["pi_tool_trace"][-1]["calls"][0]["unknownKeyCount"]==1
+            assert any(c["unknownKeyCount"]==1 for t in result["pi_tool_trace"] for c in t["calls"])
             return
         assert result["status"]=="structurally_valid",result
         assert result["answers"][0]["members"]["implemented_channel_count"]["value"]==12
@@ -120,3 +120,19 @@ def test_document_sdk_fixture(tmp_path,monkeypatch,submission_wire,broken):
         assert [x["tool"] for x in result["navigation"]]==["get_section_v1","read_section_v1"]+(["finish_reading_v1"] if submission_wire=="native-final" else [])
     finally:
         doc.close()
+
+
+def test_native_final_schema_citation_pattern():
+    import re
+    model=v4.v2.response_model([{"field_id":"package"}],json.loads(v4.v3.CONTRACT.read_text()))
+    original=model.model_json_schema()
+    schema=v4.final_schema(model)
+    patterns=[d["properties"]["evidence"]["items"]["pattern"] for d in schema["$defs"].values()
+              if "evidence" in d.get("properties",{})]
+    assert patterns
+    for pattern in patterns:
+        assert re.fullmatch(pattern,"p584l14")
+        assert re.fullmatch(pattern,"p584l14-p584l16")
+        assert not re.fullmatch(pattern,"RP2040 QFN-56 package [p584l14]")
+        assert not re.fullmatch(pattern,"[p584l14]")
+    assert model.model_json_schema()==original

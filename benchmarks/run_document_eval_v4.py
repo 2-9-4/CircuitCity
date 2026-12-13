@@ -53,11 +53,46 @@ Find the relevant primary-source passages using the supplied chapter outline.
 Use get_section_v1 to inspect subsection headings, then read_section_v1,
 read_table_v1 or read_page_v1 to read the actual numbered source lines.
 Search is a navigation aid, not evidence. Prefer targeted reads over walking
-every sibling section. Read all lines needed to support the requested fields.
+every sibling section. Use the full table ID returned by get_section_v1,
+not the printed table number. Read the table caption, headers, relevant rows,
+units and explanatory notes. For mechanical dimensions distinguish the body
+outline from the exposed pad, pin pitch, terminal span and recommended land
+pattern. If a read fails, try a focused page read rather than inventing an ID.
+Read all lines needed to support the requested fields.
 If some fields cannot be located, finish with the evidence you have.
 When done, call finish_reading_v1 with an empty object. Do not construct or
 submit questionnaire answers. No other documents, filesystem, shell or tasks.
 """
+
+
+FINAL_SYSTEM=v3.SYSTEM+"""
+Evidence strings contain ONLY bare line IDs or inclusive same-page ranges.
+For example: ["p12l3", "p12l5-p12l7"]. Never include the quote, square
+brackets, a label, or a unit in an evidence string. Conditions contain actual
+qualifying text, not citations. Use [] when there is no qualifier.
+For body width and length use the nominal overall package BODY dimensions,
+not pad, pitch, clearance, tolerances or land pattern. Do not guess what an
+unlabelled dimension symbol means. If the requested quantity cannot be
+unambiguously tied to its labelled dimension in the read lines, return null.
+"""
+
+
+def final_schema(model):
+    """Constrain citation syntax in the provider grammar, preserve host validation."""
+    schema=model.model_json_schema()
+    def visit(obj):
+        if isinstance(obj,dict):
+            evidence=obj.get("properties",{}).get("evidence")
+            if isinstance(evidence,dict) and evidence.get("items",{}).get("type")=="string":
+                evidence["items"]["pattern"]=r"^p[1-9][0-9]*l[1-9][0-9]*(-p[1-9][0-9]*l[1-9][0-9]*)?$"
+                evidence["description"]="Bare physical line IDs only, e.g. p12l3 or p12l3-p12l5; never quoted source text."
+            for value in obj.values():
+                visit(value)
+        elif isinstance(obj,list):
+            for value in obj:
+                visit(value)
+    visit(schema)
+    return schema
 
 
 def final_input_reserve(args):
@@ -81,9 +116,9 @@ def native_final(args,profile,source,questions,contract,model,navigation,deadlin
     user=json.dumps({"part":source["mpn"],"questions":questions,
         "requested_members":{q["field_id"]:contract["fields"][q["field_id"]]["members"] for q in questions}},
         ensure_ascii=False)+"\n\nSOURCE SPANS\n"+"\n\n".join(s.render() for s in spans)
-    request=ChatRequest(system=v3.SYSTEM,user=user,schema=model.model_json_schema(),
+    request=ChatRequest(system=FINAL_SYSTEM,user=user,schema=final_schema(model),
         context_tokens=args.context,input_tokens=final_input_reserve(args),output_tokens=args.per_turn)
-    report.update(prompt_bytes=len(user.encode())+len(v3.SYSTEM.encode()),
+    report.update(prompt_bytes=len(user.encode())+len(FINAL_SYSTEM.encode()),
                   schema_bytes=len(v1.stable(request.schema)),input_limit=request.input_tokens,
                   output_limit=request.output_tokens)
     try:
@@ -184,7 +219,7 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
                     grants=names,input_limit=args.input_tokens-(final_input_reserve(args) if hybrid else 0),
                     output_limit=args.output_tokens-(args.per_turn if hybrid else 0),
                     per_turn=args.per_turn,max_requests=args.max_requests-int(hybrid),deadline=claim.deadline,
-                    diagnostic=events.append,required_context=args.context))
+                    diagnostic=events.append,required_context=args.context,preload_unloaded=True))
                 wrapped=iso.wrap(launch,control,socket,profile)
             else:
                 # The only network route is the same isolated loopback relay
@@ -383,7 +418,9 @@ def main():
         "instruction":NAVIGATION_SYSTEM if args.submission_wire=="native-final" else INSTRUCTION,
         "tools":nav.TOOLS[:-1]+("finish_reading_v1",) if args.submission_wire=="native-final" else nav.TOOLS,
         "native_final_input_reserve":final_input_reserve(args) if args.submission_wire=="native-final" else None,
-        "native_final_thinking":"off" if args.submission_wire=="native-final" else None}
+        "native_final_thinking":"off" if args.submission_wire=="native-final" else None,
+        "native_final_system":FINAL_SYSTEM if args.submission_wire=="native-final" else None,
+        "preload_unloaded":bool(profile)}
     # JSON serializable tuple normalization before comparison on resume.
     config=json.loads(v1.stable(config))
     run_id=v1.digest(v1.stable(config))
@@ -441,7 +478,7 @@ def main():
                  "PI_DEPENDENCY_MISSING","ISOLATION_UNAVAILABLE","CONFIG_OR_RESPONSE_INVALID",
                  "OLLAMA_UPSTREAM_HTTP_ERROR","GATEWAY_IO_OR_INVALID_RESPONSE",
                  "OLLAMA_MODEL_NOT_LOADED","OLLAMA_CONTEXT_MISMATCH","OLLAMA_CONTEXT_UNVERIFIED",
-                 "OLLAMA_CONTEXT_EXHAUSTED"}:
+                 "OLLAMA_CONTEXT_EXHAUSTED","OLLAMA_PRELOAD_FAILED","OLLAMA_PRELOAD_INVALID_RESPONSE"}:
                 break
     finally:
         doc.close()
