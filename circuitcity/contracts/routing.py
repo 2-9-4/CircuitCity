@@ -124,7 +124,7 @@ class BenchmarkEvidence(Record):
         values = [getattr(t.usage, field) if t.usage is not None else None for t in self.trials]
         if not all(type(v) is int for v in values):
             return None
-        return sum(int(v) for v in values)
+        return sum(v for v in values if type(v) is int)
 
 
 class Qualification(Record):

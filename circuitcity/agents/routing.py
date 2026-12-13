@@ -255,6 +255,8 @@ class Router:
     async def execute(self, plan: RoutePlan, cancel: asyncio.Event | None = None) -> RouteOutcome:
         if plan.mode != "ephemeral":
             raise RoutingError("RESUMED_ROUTE_REQUIRES_SESSION_STORE")
+        if cancel is not None and cancel.is_set():
+            return RouteOutcome("cancelled", None)
         self.register(plan)
         last: TaskResult | None = None
         while True:
