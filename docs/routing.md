@@ -40,7 +40,7 @@ SessionStore (#43) validates exact scope, leases and commits the accepted checkp
 Reuse #9's pinned 17-case manufacturer-datasheet corpus and independent scoring, including conditional facts and absent/wrong-part cases. The evaluator now records the exact routing recipe and source/runtime fingerprint. Old exploratory runs lack that fingerprint and cannot be promoted. Use matching installed versions on one machine; label the measurement configuration, and optionally record pre-attempt model residency (warm/cold proxy, not a controlled cache experiment).
 
 ```sh
-WORK="$HOME/.local/share/circuitcity/route-evals"
+WORK=$(mktemp -d /tmp/circuitcity-route-evals.XXXXXXXX)
 MODEL=nemotron-3.5-bolt:e4b
 VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | python -c 'import json,sys; print(json.load(sys.stdin)["version"])')
 DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | python -c 'import json,sys; print(next(m["digest"] for m in json.load(sys.stdin)["models"] if m["name"]==sys.argv[1]))' "$MODEL")
@@ -80,8 +80,8 @@ The current line-addressed checker verifies structurally valid evidence ranges a
 The updated comparison tool includes per-failure question, expected values/conditions/evidence, reconstructed proposal, independently recomputed reasons and condition-only count. It does not change the evaluator or recipe fingerprints. Re-run comparison against the existing two reports, with no inference or source downloads:
 
 ```sh
-python benchmarks/compare_routes.py "$HOME"/.local/share/circuitcity/route-evals-v1/*/report.json \
-  --out "$HOME"/.local/share/circuitcity/route-evals-v1/comparison-diagnostics.json"
+python benchmarks/compare_routes.py "$WORK"/*/report.json \
+  --out "$WORK/comparison-diagnostics.json"
 ```
 
 Next: inspect actual failed proposals, distinguish missing qualifiers from unsupported absolute-maximum claims and wrong values, review strict expected-condition matching, strengthen semantic verification/typed evidence and test other already-installed direct candidates on unchanged ground truth. Any extraction prompt/checker change needs a new versioned recipe and first-attempt benchmark; keep a holdout corpus independent of debugging examples. No production promotion and no automatic use of unqualified models.
@@ -95,7 +95,7 @@ Version 5 of the shared operation changes instructions only (payload schema stil
 Test only direct inference first on a fresh work directory, with the same 17-case suite and two already installed models. Compare against the v4 historical baseline, not a mixed-recipe qualification. Because this prompt was revised after inspecting the failures, improvement on this suite is a regression result, not unbiased production qualification.
 
 ```sh
-WORK="$HOME/.local/share/circuitcity/route-evals-v2"
+WORK=$(mktemp -d /tmp/circuitcity-route-evals-v2.XXXXXXXX)
 VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | python -c 'import json,sys; print(json.load(sys.stdin)["version"])')
 for MODEL in nemotron-3.5-bolt:e4b LiquidAI/lfm2.5-2.6b:q4_k_m; do
     DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | python -c 'import json,sys; print(next(m["digest"] for m in json.load(sys.stdin)["models"] if m["name"]==sys.argv[1]))' "$MODEL")
@@ -139,3 +139,12 @@ The detailed Nemotron-on report shows correct 264 kB capacity and a source-suppo
 Continue the same four run configurations, same workspace, without the --max-new-cases argument. The cached first trials are preserved; do not use --retry-no-proposal for first-attempt qualification. Comparator now labels requested thinking mode from the pinned runtime metadata without changing the evaluator or its fingerprints. The full suite is a development regression, not held-out qualification. Prioritize independent semantic validation and a held-out corpus over additional prompt revisions.
 
 Thinking-mode implementation CI passed Python 3.10, 3.12 and pinned Pi SDK: https://github.com/2-9-4/CircuitCity/actions/runs/49094716381 .
+
+
+### Completed v5 thinking comparison: extraction is not agent qualification
+
+The supplied operator comparison (see `benchmarks/results/direct-thinking-v5-summary.json`) shows Nemotron thinking-on 8/17 strict, 13/13 positive values and evidence, 4/4 correct abstentions, 9 condition-only mismatches, 11,593 input and 9,090 output tokens, 61.122 s total. Reviewing the nine actual condition strings against the quoted lines, they are source-supported context or applicability phrases; the exact alias-list rubric rejects valid wording. The manual diagnostic review finds no evident wrong numerical value or unsupported assertion in that report. This is not a revised official score, an independent holdout, or automatic qualification. Nemotron off stopped at 4/17 attempted (2 strict passes, one condition mismatch, one HTTP 500). Both LFM modes completed 17 cases with 8 strict passes, the same failure pattern and one incomplete generation; two positive proposals cite unrelated lines. Both LFM modes and Nemotron-on correctly abstained on the unsupported absolute maximum. The instruction revision and thinking mode are confounded relative to the v4 baseline. The off-mode run did not reach the negative cases. No inference replay or original-file byte verification was performed by the documenting agent.
+
+The benchmark harness itself supplies a known physical page and answer-containing text anchor to `make_excerpt`, then renders an already-localized set of numbered lines. Pi's current read_datasheet_v1 returns this same assigned excerpt. This measures T1 extraction from oracle-localized text, NOT document discovery, cross-section reasoning, design, or independent tool-driven research. Stop tuning agent quality against this microbenchmark. See [engineering agent benchmark plan](engineering-agent-benchmarks.md) for the next qualification task families. Retain all historical results and keep the strict rubric unchanged pending reviewed semantic scoring.
+
+Temporary benchmark workspaces belong under /tmp (prefer mktemp -d and reuse the printed path for the duration of a run). Explicitly preserve selected reports outside /tmp if long-term retention is desired. Do not put disposable runs in ~/.local; the persistent knowledge cache and explicitly durable engineering sessions are separate. Existing operator-created work directories are not automatically moved or deleted.

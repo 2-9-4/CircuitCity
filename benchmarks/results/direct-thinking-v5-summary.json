@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "provenance": "operator-pasted full comparison and Nemotron-on case report; original local files not byte-verified",
+  "tested_commit": "96d14f50574ed94821716bd28655b4549fcabdca",
+  "operation": "datasheet_fact:5",
+  "scope": "oracle-localized numbered excerpt; not document discovery or agent qualification",
+  "context_tokens": 8192,
+  "input_budget": 6144,
+  "output_budget": 2048,
+  "expected_cases": 17,
+  "profiles": [
+    {
+      "model": "nemotron-3.5-bolt:e4b",
+      "thinking": "on",
+      "run_id": "a5add2aeae7ff50d83d52f5ac7fbd577d81e095c2e256d508afce61f9ec93c8e",
+      "report_digest": "448c0a3481a8ea1ddf0bb2056604e32acf59ec23acf43b5297494ed0be2c37f8",
+      "complete": true,
+      "cases": 17,
+      "correct": 8,
+      "positive_correct": 4,
+      "positive_value_and_evidence_correct": 13,
+      "negative_correct": 4,
+      "condition_only_mismatches": 9,
+      "incorrect_accepted_strict": 9,
+      "input_tokens": 11593,
+      "output_tokens": 9090,
+      "elapsed_ms": 61122,
+      "warm_median_ms": 3131,
+      "manual_review": "All nine failed conditions are source-supported descriptive context or applicable qualifier wording; no evident material semantic error in supplied case report. Strict score unchanged."
+    },
+    {
+      "model": "nemotron-3.5-bolt:e4b",
+      "thinking": "off",
+      "run_id": "66e7fdc73aebd488028c929c51d794987fa0a2c4f13faa01fc73f357b5e3988b",
+      "report_digest": "2e2b0e30ab485ee3e4cbda7b43624fcbc8a5aab585832a83ab81998a7a10f8ad",
+      "complete": false,
+      "cases": 4,
+      "correct": 2,
+      "incorrect_accepted_strict": 1,
+      "stop": "OLLAMA_HTTP_ERROR_CHAT_500",
+      "elapsed_ms": 10223,
+      "condition_only_mismatches": 1
+    },
+    {
+      "model": "LiquidAI/lfm2.5-2.6b:q4_k_m",
+      "thinking": "on",
+      "run_id": "0dc72dc72babaad8be45d3c4d63329a758064e566c43a21c90947ba486962e5e",
+      "report_digest": "8d77faddd71b4f9086d596c0c05b51e2f2a9b347df78c5fedb9dc76b5722704a",
+      "complete": true,
+      "cases": 17,
+      "correct": 8,
+      "positive_correct": 5,
+      "negative_correct": 3,
+      "incorrect_accepted_strict": 8,
+      "condition_only_mismatches": 5,
+      "elapsed_ms": 153549,
+      "warm_median_ms": 8713,
+      "input_tokens": null,
+      "output_tokens": null,
+      "failure_reasons": {
+        "wrong_conditions": 7,
+        "missed_fact": 1,
+        "unsupported_quote": 2,
+        "no_valid_proposal": 1
+      }
+    },
+    {
+      "model": "LiquidAI/lfm2.5-2.6b:q4_k_m",
+      "thinking": "off",
+      "run_id": "4a0356db2d82b0018fdd2162c24415e53e8fbb66dafbf72cbe501616d17c4e4b",
+      "report_digest": "9f10263c78c3689b5e3255cf1966bfab18acfbe3a6a14e295c0bed78c4d90a23",
+      "complete": true,
+      "cases": 17,
+      "correct": 8,
+      "positive_correct": 5,
+      "negative_correct": 3,
+      "incorrect_accepted_strict": 8,
+      "condition_only_mismatches": 5,
+      "elapsed_ms": 159215,
+      "warm_median_ms": 9966,
+      "input_tokens": null,
+      "output_tokens": null,
+      "failure_reasons": {
+        "wrong_conditions": 7,
+        "missed_fact": 1,
+        "unsupported_quote": 2,
+        "no_valid_proposal": 1
+      }
+    }
+  ],
+  "production_qualified": false,
+  "limitations": [
+    "Original alias scoring unchanged. Manual review not independent holdout.",
+    "Nemotron off incomplete; can't isolate thinking versus changed prompt relative to v4.",
+    "LFM on/off same observed failure proposals and output counts for successful trials, not proof of identical internal behavior."
+  ]
+}

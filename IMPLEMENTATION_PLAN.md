@@ -200,3 +200,6 @@ At each gate, record commands, actual artifact paths/hashes, test outcomes, limi
 ## 9. Known uncertainties
 
 Exact KiCad API and block fidelity, runner compatibility with local models and subscription entitlements, quality of low-cost model profiles, routing capability, data/library licensing, and actual electrical correctness all require experiments. No implementation has been benchmarked here. The issue graph was checked for cycles and missing dependencies when this document was generated; it represents planned sequencing, not a measured critical path or work duration.
+
+
+For #7, distinguish oracle-localized T1 extraction regression from useful document-research and subsystem-level T2/T3 qualification; implement the open-document benchmark before attempting to declare a real engineering agent qualified. The larger native schematic integration belongs with #14/#15, expanded fixture matrix with #31. See [engineering agent benchmark plan](docs/engineering-agent-benchmarks.md).

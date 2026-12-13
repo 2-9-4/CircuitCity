@@ -217,7 +217,8 @@ No evaluated model generated the reference answers.
 
 ```sh
 pytest tests/test_parts_evaluation.py -v
-python benchmarks/run_datasheet_eval.py --work ~/.local/share/circuitcity/evals \
+WORK=$(mktemp -d /tmp/circuitcity-datasheet-eval.XXXXXXXX)
+python benchmarks/run_datasheet_eval.py --work "$WORK" \
   --model YOUR_INSTALLED_TAG --digest FULL_DIGEST --version DAEMON_VERSION \
   --confirm-cloud-disabled
 ```
@@ -338,7 +339,7 @@ unchanged. No automatic SDK/model installs or unsandboxed fallback.
 MODEL=nemotron-3.5-bolt:e4b
 DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | jq -r --arg model "$MODEL" '.models[] | select(.name == $model) | .digest')
 VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | jq -r .version)
-python benchmarks/run_datasheet_eval.py --engine pi --work ~/.local/share/circuitcity/evals \
+python benchmarks/run_datasheet_eval.py --engine pi --work "$WORK" \
   --model "$MODEL" --digest "$DIGEST" --version "$VERSION" --confirm-cloud-disabled
 ```
 
