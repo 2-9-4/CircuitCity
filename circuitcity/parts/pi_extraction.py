@@ -12,11 +12,6 @@ INSTRUCTION = (OP.instructions + "\n"
     'Call read_datasheet_v1 with {"source":"assigned"} to read the assigned source and question. '
     "Then call submit_result_v1 directly with value, first_line, last_line and conditions. "
     "Use the tool even when the answer is absent (empty value, zero lines, empty conditions). "
-    "Before submitting a positive value, inspect the supporting line for qualifiers such as voltage, "
-    "temperature, interface, package variant, external component placement or connections. "
-    "Copy relevant qualifiers into conditions; an empty conditions field is only for an unqualified fact. "
-    'Example: [2] Maximum current 40 mA at 85 C. For maximum current, submit '
-    '{"value":"40 mA","first_line":2,"last_line":2,"conditions":"at 85 C"}. '
     "The host constructs and seals the proposal; do not copy artifact IDs, hashes or schema metadata. "
     "Do not answer in prose. Stop after successful submission. Submission never approves a fact.")
 

@@ -85,3 +85,23 @@ python benchmarks/compare_routes.py "$HOME"/.local/share/circuitcity/route-evals
 ```
 
 Next: inspect actual failed proposals, distinguish missing qualifiers from unsupported absolute-maximum claims and wrong values, review strict expected-condition matching, strengthen semantic verification/typed evidence and test other already-installed direct candidates on unchanged ground truth. Any extraction prompt/checker change needs a new versioned recipe and first-attempt benchmark; keep a holdout corpus independent of debugging examples. No production promotion and no automatic use of unqualified models.
+
+### Diagnostic review and v5 instruction experiment
+
+The operator supplied the detailed failure comparison for the v4 run. Both paths correctly extracted all 13 positive values and their supporting citations. The five condition-only failures are not five wrong numbers: four omit interface, operating range, placement or connection scope (all retained in the quoted evidence), and one includes a correct complete QFN designation that the strict expected alias list rejects. The latter is an annotation/scoring defect, not an electrical error. The unsupported VSYS absolute maximum is a genuine semantic error: both paths assert the operating upper limit as a different rating class. The Pi output differs in the conditions field for that negative case. The manual diagnostic adjudication is 12/17 full facts, not a new qualification score. Original strict 11/17 score, case suite and zero-incorrect-acceptance rule remain unchanged for comparability; do not silently promote the package case or infer that omitted metadata is acceptable for downstream reasoning.
+
+Version 5 of the shared operation changes instructions only (payload schema still 4, checker still 2). It explicitly requires short applicable qualifiers even if already named in the question, distinguishes rated operating conditions from absolute maximum stress limits, and gives unrelated positive/negative examples. Pi uses the same engineering instruction with only its transport-specific additions. No case-specific answer lookup, scoring adjustment, semantic-verifier claim or new model capability. The structural checker still cannot guarantee entailment; independent fact review is mandatory. A stronger typed rating/condition contract, conservative verification and an independently reviewed held-out corpus are follow-up work.
+
+Test only direct inference first on a fresh work directory, with the same 17-case suite and two already installed models. Compare against the v4 historical baseline, not a mixed-recipe qualification. Because this prompt was revised after inspecting the failures, improvement on this suite is a regression result, not unbiased production qualification.
+
+```sh
+WORK="$HOME/.local/share/circuitcity/route-evals-v2"
+VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | python -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+for MODEL in nemotron-3.5-bolt:e4b LiquidAI/lfm2.5-2.6b:q4_k_m; do
+    DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | python -c 'import json,sys; print(next(m["digest"] for m in json.load(sys.stdin)["models"] if m["name"]==sys.argv[1]))' "$MODEL")
+    python benchmarks/run_datasheet_eval.py --engine direct --work "$WORK" \
+        --model "$MODEL" --digest "$DIGEST" --version "$VERSION" \
+        --hardware-label local-gpu --measure-residency --confirm-cloud-disabled
+done
+python benchmarks/compare_routes.py "$WORK"/*/report.json --out "$WORK/comparison.json"
+```

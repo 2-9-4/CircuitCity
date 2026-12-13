@@ -62,7 +62,7 @@ def test_extraction_schema_has_bounded_grammar_and_local_validation():
     from circuitcity.parts.extraction import LineProposal
 
     schema = OP.model.model_json_schema()
-    assert OP.version == "4" and OP.schema_version == 4
+    assert OP.version == "5" and OP.schema_version == 4
     assert max(prop.get("maxLength", 0) for prop in schema["properties"].values()) <= 1024
     with pytest.raises(ValidationError):
         LineProposal(value="x"*513, first_line=1, last_line=1, conditions="25 C")
@@ -96,3 +96,13 @@ def test_source_renderer_is_readable_and_preserves_line_numbers():
     assert rendered.index("[2]") < rendered.index("Question:")
     with pytest.raises(ValueError):
         render_source([])
+
+
+def test_v5_preserves_shared_rating_and_qualifier_contract():
+    from circuitcity.parts.extraction import OP
+    from circuitcity.parts.pi_extraction import INSTRUCTION
+    assert INSTRUCTION.startswith(OP.instructions)
+    assert "are NOT absolute maximum" in OP.instructions
+    assert "even if the question already names them" in OP.instructions
+    assert "Never extrapolate a stress rating" in OP.instructions
+    assert OP.schema_version == 4  # instruction revision, not a wire/schema change

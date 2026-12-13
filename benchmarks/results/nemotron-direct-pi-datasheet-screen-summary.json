@@ -102,5 +102,167 @@
     "Exact same correctness pattern does not prove identical model outputs.",
     "Residency is observed, not a controlled cache experiment.",
     "Scheduler accepted extraction proposals, not verified electrical facts. No profile approved."
-  ]
+  ],
+  "diagnostics": {
+    "provenance": "operator-pasted comparison-diagnostics.json; not byte-verified original",
+    "positive_value_and_quote_correct": "13/13 each runtime",
+    "strict_condition_only_mismatches": 5,
+    "unsupported_assertions": 1,
+    "manual_review": {
+      "valid_package_condition_rejected": 1,
+      "missing_qualifier_fields": 4,
+      "unsupported_rating_class": 1,
+      "adjudicated_full_facts_correct": 12,
+      "total": 17,
+      "qualification_score_unchanged": true
+    },
+    "direct_failures": [
+      {
+        "case_id": "rp2040-flash-max",
+        "decision": {
+          "value": "16 MB",
+          "first_line": 5,
+          "last_line": 5,
+          "conditions": ""
+        },
+        "reviewed_context": "via dedicated QSPI bus",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-package",
+        "decision": {
+          "value": "56",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": "QFN-56 7×7 mm (reduced ePad size)"
+        },
+        "reviewed_context": "7×7 mm (reduced ePad size)",
+        "diagnosis": "valid_more_specific_condition_rejected_by_strict_alias_list",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "pico2-vsys-max",
+        "decision": {
+          "value": "5.5 V",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "allowed operating range 1.8 V to 5.5 V",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-usb-resistor",
+        "decision": {
+          "value": "27 Ω",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "placed close to the chip",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-crystal",
+        "decision": {
+          "value": "12 MHz",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "connected between XIN and XOUT",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "unsupported-absolute-max",
+        "decision": {
+          "value": "5.5 V",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "no absolute maximum supplied",
+        "diagnosis": "unsupported_rating_class",
+        "strict_reason": "unexpected_assertion"
+      }
+    ],
+    "pi_failures": [
+      {
+        "case_id": "rp2040-flash-max",
+        "decision": {
+          "value": "16 MB",
+          "first_line": 5,
+          "last_line": 5,
+          "conditions": ""
+        },
+        "reviewed_context": "via dedicated QSPI bus",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-package",
+        "decision": {
+          "value": "56",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": "QFN-56 7×7 mm (reduced ePad size)"
+        },
+        "reviewed_context": "7×7 mm (reduced ePad size)",
+        "diagnosis": "valid_more_specific_condition_rejected_by_strict_alias_list",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "pico2-vsys-max",
+        "decision": {
+          "value": "5.5 V",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "allowed operating range 1.8 V to 5.5 V",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-usb-resistor",
+        "decision": {
+          "value": "27 Ω",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "placed close to the chip",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-crystal",
+        "decision": {
+          "value": "12 MHz",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "connected between XIN and XOUT",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "unsupported-absolute-max",
+        "decision": {
+          "value": "5.5 V",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": "allowed range 1.8 V to 5.5 V"
+        },
+        "reviewed_context": "no absolute maximum supplied",
+        "diagnosis": "unsupported_rating_class",
+        "strict_reason": "unexpected_assertion"
+      }
+    ]
+  }
 }
