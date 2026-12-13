@@ -159,7 +159,7 @@ class PiRunner:
                 if usage.failure:
                     raise AgentError(usage.failure)
                 parse_worker(raw)
-                if usage.requests == 0 or usage.output_tokens == 0:
+                if usage.requests == 0 or usage.requests != usage.completed or usage.output_tokens == 0:
                     raise AgentError("UNKNOWN_USAGE")
                 verify_local(self.profile, config.endpoint, claim.deadline)
             submitted = self.broker.submission(claim.attempt_id)
@@ -178,7 +178,7 @@ class PiRunner:
             if opened:
                 self.broker.revoke(claim.attempt_id)
         calls = self.broker.provenance(claim.attempt_id) if opened else ()
-        known = usage is not None and usage.requests > 0 and usage.failure != "UNKNOWN_USAGE"
+        known = usage is not None and usage.requests > 0 and usage.requests == usage.completed
         return TaskResult(result_id=uuid4(), task_id=spec.task_id, task_digest=spec.digest(),
             provenance=Provenance(profile=self.profile, attempt_id=claim.attempt_id, started_at=start,
                 finished_at=datetime.now(timezone.utc), tool_calls=calls,

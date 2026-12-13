@@ -79,7 +79,7 @@ try {
       const result = await broker("call", { name: t.name, arguments: args });
       const terminate = t.name === "submit_result_v1" && result.ok === true;
       if (terminate) sealed = true;
-      return { content: [{ type: "text", text: JSON.stringify(result) }], details: {}, terminate };
+      return { content: [{ type: "text", text: JSON.stringify(result) }], details: {}, isError: !result.ok, terminate };
     }
   }));
   const agentDir = process.env.PI_CODING_AGENT_DIR;

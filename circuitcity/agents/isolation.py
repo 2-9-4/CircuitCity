@@ -114,6 +114,7 @@ def request_body(data: Any, model: str, grants: tuple[str, ...], limit: int) -> 
 @dataclass
 class GatewayUsage:
     requests: int = 0
+    completed: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
     failure: str | None = None
@@ -126,6 +127,7 @@ class GatewayUsage:
             raise AgentError("UNKNOWN_USAGE")
         self.input_tokens += i
         self.output_tokens += o
+        self.completed += 1
         if self.input_tokens > input_limit or self.output_tokens > output_limit or o > cap:
             raise AgentError("BUDGET_EXCEEDED")
 
@@ -209,12 +211,20 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                                     size += len(line.encode()) + 1
                                     if size > RESPONSE_LIMIT or time.time() >= deadline:
                                         raise AgentError("GATEWAY_RESPONSE_LIMIT_OR_DEADLINE")
-                                    if line.startswith("data:") and line[5:].strip() != "[DONE]":
+                                    if line.startswith("data:"):
+                                        if line[5:].strip() == "[DONE]":
+                                            # Validate accounting before the terminal event reaches Pi.
+                                            usage.account(observed, input_limit, output_limit, data["max_tokens"])
+                                            self.wfile.write(b"data: [DONE]\n\n")
+                                            self.wfile.flush()
+                                            break
                                         chunk = json.loads(line[5:])
                                         if isinstance(chunk, dict) and chunk.get("usage") is not None:
                                             observed = chunk["usage"]
                                     self.wfile.write(line.encode() + b"\n")
                                     self.wfile.flush()
+                                else:
+                                    raise AgentError("INCOMPLETE_PROVIDER_STREAM")
                             else:
                                 buffer = bytearray()
                                 for chunk_bytes in response.iter_bytes():
@@ -223,9 +233,9 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                                         raise AgentError("GATEWAY_RESPONSE_LIMIT_OR_DEADLINE")
                                 obj = json.loads(buffer)
                                 observed = obj.get("usage") if isinstance(obj, dict) else None
+                                usage.account(observed, input_limit, output_limit, data["max_tokens"])
                                 self.wfile.write(buffer)
                                 self.wfile.flush()
-                            usage.account(observed, input_limit, output_limit, data["max_tokens"])
                     event("OLLAMA_INFERENCE_COMPLETED", 200)
                 except AgentError as exc:
                     usage.failure = str(exc)

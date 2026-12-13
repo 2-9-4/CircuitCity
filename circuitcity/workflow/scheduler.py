@@ -397,8 +397,10 @@ class Scheduler:
     def _verify_broker(self, c: sqlite3.Connection, spec: TaskSpec, result: TaskResult, aid: str) -> None:
         session = c.execute("SELECT * FROM tool_sessions WHERE attempt_id=?", (aid,)).fetchone()
         if session is None:
-            if spec.grant.tools:
+            if spec.grant.tools and result.status == "proposed":
                 raise ValueError("Tool-enabled task requires a broker session")
+            if result.provenance.tool_calls or (result.provenance.usage.tool_calls or 0):
+                raise ValueError("Reported tool use without broker session")
             return
         calls = self._broker_calls(c, aid)
         if result.provenance.tool_calls != calls or result.provenance.usage.tool_calls != len(calls):
