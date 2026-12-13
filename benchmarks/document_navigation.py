@@ -20,7 +20,7 @@ from circuitcity.contracts.tasks import Proposal
 from circuitcity.tools.fixtures import SubmitResult
 from circuitcity.tools.registry import Registry, ToolContext, ToolError
 
-HEADING = re.compile(r"^\s*(?:Chapter\s+)?(\d+(?:\.\d+){0,5})[.:]?\s+([A-Z][^\n]{1,150})\s*$")
+HEADING = re.compile(r"^\s*(?:Chapter\s+)?(\d+(?:\.\d+){0,5})[.:]\s+([A-Z][^\n]{1,150})\s*$")
 DOT_LEADER = re.compile(r"(?:\.\s*){3,}\d+\s*$")
 CAPTION = re.compile(r"^\s*(Table|Figure)\s+(\d+(?:\.\d+)*)[.:]?\s*(.*)$",re.I)
 TOOLS = ("get_contents_v1","get_section_v1","read_section_v1","read_table_v1",

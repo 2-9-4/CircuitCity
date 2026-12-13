@@ -323,6 +323,17 @@ class BwrapIsolation:
              profile: ExecutionProfile) -> Launch:
         if profile.backend != "ollama_local":
             raise AgentError("NATIVE_REQUIRES_EXTERNAL_ISOLATION")
+        return self._wrap_proxy(launch, control, socket)
+
+    def wrap_document_benchmark_proxy(self, launch: Launch, control: Path, socket: Path) -> Launch:
+        """Experimental public-document OAuth lane; same isolated network and Unix relay.
+
+        The host must provide a destination-allowlisted TLS CONNECT proxy instead
+        of the local Ollama gateway. Never used by PiRunner or the router.
+        """
+        return self._wrap_proxy(launch, control, socket)
+
+    def _wrap_proxy(self, launch: Launch, control: Path, socket: Path) -> Launch:
         if not self.executable.is_file():
             raise AgentError("ISOLATION_UNAVAILABLE")
         args = [str(self.executable), "--unshare-all", "--die-with-parent",
