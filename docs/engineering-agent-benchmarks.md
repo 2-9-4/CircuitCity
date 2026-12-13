@@ -61,3 +61,23 @@ python benchmarks/run_document_eval.py --work "$WORK" --model "$MODEL" --digest 
 ```
 
 Send the report.json printed at startup/end. Reuse the same workspace and exact options to continue; finished/failed batches remain cached, no automatic retries. The 16k context, 12k input, 4k output and 24k evidence-byte limits are starting settings; actual GPU residency and output completeness need measurement. Use --max-new-batches 1 for a small diagnostic if desired. The entire PDF is searchable, not pasted wholesale into each inference; direct receives only retrieved spans. Pi navigation is a subsequent controlled baseline against the same questionnaire. The report includes search terms, ranked/retrieved spans, reconstructed quotations, field statuses, usage and sanitized failures, without hidden reasoning. Review against the original PDF before grading.
+
+
+## V2 fixed-member direct baseline
+
+The original v1 script and 23 questions remain unchanged. The v2 runner adds a host-owned member contract, required keys with nullable typed values, fixed units and bound meanings in member names, typed table rows, and independent member-level rejection. No model-selected property, unit or rating-class fields. The host reconstructs physical-page/line references from compact line IDs and guards numeric members against citations without the literal number (including common spelled-out counts). The guard is intentionally conservative: conversion or derived values may be rejected, and a matching number in an unrelated sentence may still pass. It is not semantic verification. Rejected candidates are retained as diagnostics, not accepted facts. Variable-row tables still require independent completeness review.
+
+Retrieval searches the same entire PDF with question-derived terms and explicit host search phrases, phrase ranking, per-query page diversification, expanded windows and overlap merging, capped by evidence bytes. Expanded windows may retain nearby table headings; this is not a table parser or visual PDF reader. The search phrases contain no expected values or page locations but were developed after examining v1, so v2 is still development evidence. No additional model authority. Same fixed 10 batches at size 3, 16k context/12k input/4k output defaults, temporary workspace. No scheduler acceptance, semantic scores or profile approval. Pi document navigation and independent answer key remain pending.
+
+Run from repository root:
+
+```bash
+WORK=$(mktemp -d /tmp/circuitcity-document-v2.XXXXXXXX)
+MODEL=nemotron-3.5-bolt:e4b
+VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | python -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | python -c 'import json,sys; print(next(m["digest"] for m in json.load(sys.stdin)["models"] if m["name"]==sys.argv[1]))' "$MODEL")
+python -m benchmarks.run_document_eval_v2 --work "$WORK" --model "$MODEL" --digest "$DIGEST" \
+  --version "$VERSION" --think on --confirm-cloud-disabled
+```
+
+Reuse exact options/workspace to resume; completed attempts remain cached. Optional --retry-http-500 permits exactly one extra inference attempt on a chat HTTP 500, recorded separately in the report and run fingerprint (not comparable as first-attempt qualification). Each attempt has its own wall and token ceiling; no retries for policy, schema, model identity or missing evidence. Default off for baseline comparability. Review the report including rejected members, attempts, and citations.
