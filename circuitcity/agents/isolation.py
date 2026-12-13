@@ -16,7 +16,7 @@ import httpx
 
 from circuitcity.agents.process import AgentError, Launch
 from circuitcity.contracts.profiles import ExecutionProfile
-from circuitcity.providers.ollama import local_origin
+from circuitcity.providers.ollama import _error_category, local_origin
 
 REQUEST_LIMIT = 4 * 1024 * 1024
 RESPONSE_LIMIT = 32 * 1024 * 1024
@@ -188,11 +188,11 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
     usage = GatewayUsage()
     lock = Lock()
 
-    def event(code: str, status: int) -> None:
+    def event(code: str, status: int, **details: Any) -> None:
         if diagnostic is not None:
             diagnostic({"component": "pi_gateway", "code": code, "http_status": status,
                         "requests": usage.requests, "input_tokens": usage.input_tokens,
-                        "output_tokens": usage.output_tokens})
+                        "output_tokens": usage.output_tokens, **details})
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -217,6 +217,7 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
             # Pi calls one model at a time. Serialize quota accounting, including retries.
             with lock:
                 sent = False
+                upstream_status: int | None = None
                 try:
                     if self.path != "/v1/chat/completions":
                         raise AgentError("GATEWAY_PATH_DENIED")
@@ -235,11 +236,25 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                     data = request_body(json.loads(self.rfile.read(length)), model, grants, cap)
                     verify_local(profile, endpoint, deadline)
                     usage.requests += 1
+                    event("OLLAMA_REQUEST_STARTED", 0, message_count=len(data["messages"]),
+                          tool_count=len(data["tools"]), request_bytes=len(json.dumps(data).encode()),
+                          requested_output_limit=data["max_tokens"])
                     with httpx.Client(trust_env=False, follow_redirects=False, transport=transport,
                                       timeout=_remaining(deadline)) as client:
                         with client.stream("POST", origin + self.path, json=data) as response:
                             if response.status_code != 200:
-                                event("OLLAMA_UPSTREAM_HTTP_ERROR", response.status_code)
+                                upstream_status = response.status_code
+                                prefix = bytearray()
+                                if diagnostic is not None:
+                                    try:
+                                        for chunk in response.iter_bytes():
+                                            prefix.extend(chunk[:4096-len(prefix)])
+                                            if len(prefix) >= 4096:
+                                                break
+                                    except httpx.HTTPError:
+                                        pass
+                                event("OLLAMA_UPSTREAM_HTTP_ERROR", upstream_status,
+                                      error_category=_error_category(bytes(prefix)))
                                 raise AgentError("OLLAMA_UPSTREAM_HTTP_ERROR")
                             self.send_response(200)
                             self.send_header("Content-Type", response.headers.get("content-type", "application/json"))
@@ -287,7 +302,8 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                     event("OLLAMA_INFERENCE_COMPLETED", 200)
                 except AgentError as exc:
                     usage.failure = str(exc)
-                    event(usage.failure, 400)
+                    event("GATEWAY_REJECTED", 400, failure_code=usage.failure,
+                          upstream_http_status=upstream_status)
                     if not sent:
                         self.deny(usage.failure, 400)
                 except (OSError, ValueError, httpx.HTTPError):

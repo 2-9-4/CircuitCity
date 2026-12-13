@@ -375,3 +375,25 @@ def test_gateway_reports_length_and_reasoning_without_transcript(tmp_path, monke
     assert d["finish_reason"] == "length"
     assert d["reasoning_chars"] > 0 and d["tool_call_fragments"] == 0
     assert "private" not in json.dumps(events)
+
+
+def test_upstream_error_diagnostics_distinguish_proxy_status(tmp_path, monkeypatch):
+    monkeypatch.setattr("circuitcity.agents.isolation.verify_local", lambda *a: None)
+    events = []
+    def upstream(req):
+        return httpx.Response(500, json={"error": "runner process exited: private source text"})
+    sock = tmp_path / "gateway.sock"
+    with local_gateway(sock, profile(), "http://127.0.0.1:11434", grants=TOOLS,
+                       input_limit=100, output_limit=70, per_turn=50, max_requests=3,
+                       deadline=time.time()+10, diagnostic=events.append,
+                       transport=httpx.MockTransport(upstream)) as usage:
+        with httpx.Client(transport=httpx.HTTPTransport(uds=str(sock))) as c:
+            assert c.post("http://localhost/v1/chat/completions", json=body()).status_code == 400
+        assert usage.requests == 1 and usage.completed == 0
+    failures = [e for e in events if e["code"] == "OLLAMA_UPSTREAM_HTTP_ERROR"]
+    assert len(failures) == 1
+    assert failures[0]["http_status"] == 500
+    assert failures[0]["error_category"] == "runner"
+    rejection = next(e for e in events if e["code"] == "GATEWAY_REJECTED")
+    assert rejection["http_status"] == 400 and rejection["upstream_http_status"] == 500
+    assert "private source text" not in json.dumps(events)

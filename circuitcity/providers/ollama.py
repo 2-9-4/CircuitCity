@@ -66,7 +66,10 @@ def _error_category(raw: bytes) -> str:
         ("runner", ("runner process", "runner has stopped", "runner has unexpectedly", "runner exited",
                     "runner crashed", "runner terminated")),
         ("unsupported_thinking", ("does not support thinking", "thinking is not supported")),
-        ("context", ("context length", "context window", "context size")),
+        ("context", ("context length", "context window", "context size", "context limit", "context overflow", "too many tokens")),
+        ("tool_schema", ("invalid tool", "tool schema", "tool definition", "tools are not supported", "does not support tools")),
+        ("template", ("template error", "failed to apply template", "error applying template", "chat template")),
+        ("invalid_request", ("invalid request", "invalid messages", "invalid argument", "unsupported parameter")),
     ):
         if any(phrase in text for phrase in phrases):
             return category

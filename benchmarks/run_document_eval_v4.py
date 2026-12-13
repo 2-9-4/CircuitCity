@@ -20,6 +20,8 @@ from benchmarks import document_navigation as nav
 from benchmarks import document_evidence_v3 as rules
 from benchmarks import run_document_eval_v3 as v3
 from benchmarks import codex_document_proxy as remote
+from circuitcity.agents import isolation as gateway_module
+from circuitcity.providers import ollama as ollama_module
 from circuitcity.agents.isolation import BwrapIsolation, local_gateway, verify_local
 from circuitcity.agents.pi_runner import PI_VERSION, PiConfig, build_launch, parse_worker
 from circuitcity.agents.process import AgentError, execute
@@ -167,7 +169,9 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
             known=gateway.requests>0 and gateway.requests==gateway.completed
             result["usage"]={"input_tokens":gateway.input_tokens if known else None,
                 "output_tokens":gateway.output_tokens if known else None,
-                "requests":gateway.requests,"complete":known,"cost_usd_micros":0}
+                "requests":gateway.requests,"complete":known,"cost_usd_micros":0,
+                "completed_requests":gateway.completed,"known_input_tokens":gateway.input_tokens,
+                "known_output_tokens":gateway.output_tokens}
         result.update(elapsed_ms=round((time.monotonic()-start)*1000),
             tool_audit=broker.audit(claim.attempt_id),navigation=navigation.trace,
             delivered_bytes=navigation.bytes,
@@ -251,6 +255,7 @@ def main():
     jobs=list(v1.batches(fixture,args.batch_size))
     sources=[Path(__file__),Path(nav.__file__),Path(remote.__file__),Path(v3.__file__),
              Path(v2.__file__),Path(v1.__file__),Path(rules.__file__),
+             Path(gateway_module.__file__),Path(ollama_module.__file__),
              args.worker_dir/"worker.mjs",args.worker_dir/"package-lock.json"]
     config={"fixture":fixture,"contract":contract,"provider":args.provider,"model":args.model,
         "model_revision":args.digest,"ollama_version":args.version,"pi_version":PI_VERSION,
@@ -312,7 +317,8 @@ def main():
             print(f"{bid}: {row['status']} {row.get('failure_code','')} ({len(row['navigation'])} navigation calls, {row['elapsed_ms']} ms)",flush=True)
             if row.get("failure_code") in {"PI_MODEL_UNAVAILABLE","OLLAMA_PREFLIGHT_FAILED","LOCAL_MODEL_NOT_INSTALLED",
                  "MODEL_REVISION_CHANGED","PI_SDK_ERROR","PI_REMOTE_WORKER_FAILED","ISOLATION_NAMESPACE_OR_PERMISSION",
-                 "PI_DEPENDENCY_MISSING","ISOLATION_UNAVAILABLE","CONFIG_OR_RESPONSE_INVALID"}:
+                 "PI_DEPENDENCY_MISSING","ISOLATION_UNAVAILABLE","CONFIG_OR_RESPONSE_INVALID",
+                 "OLLAMA_UPSTREAM_HTTP_ERROR","GATEWAY_IO_OR_INVALID_RESPONSE"}:
                 break
     finally:
         doc.close()
