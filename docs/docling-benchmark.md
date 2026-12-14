@@ -384,3 +384,55 @@ Use the exact name from ollama list if Ollama normalizes the tag.
 Native tool calling and structured outputs are separate test lanes;
 if the native template does not work, explicitly retry with structured.
 The model is not qualified until evaluated. No changes to the cache.
+
+
+## Upstream DocPilot comparison
+
+Pin the upstream source at b8eb7246c2022fd8f03251e42facd8074bbf488a.
+Use a separate environment for the upstream dependencies. Both new lanes
+run the actual upstream VLLMTagsAgent (Analyze/Navigate/Extract/Focus/Answer)
+using exact numbered Poppler page nodes and rendered public PDF pages.
+This is a parser adaptation, not a reproduction of the authors' MinerU
+benchmark. No unrestricted Python: solver/execute disabled and environment
+run_python overridden. Only extracted exact text spans are citable under
+the shared CircuitCity validator; image-only findings remain unqualified.
+
+    CACHE="$PWD/.cache/docling"
+    git clone https://github.com/HKUSTDial/DocPilot.git "$CACHE/DocPilot"
+    git -C "$CACHE/DocPilot" checkout b8eb7246c2022fd8f03251e42facd8074bbf488a
+    python -m venv "$CACHE/docpilot-venv"
+    "$CACHE/docpilot-venv/bin/pip" install -e . \
+      openai PyYAML tqdm python-dotenv requests tiktoken numpy pillow opencv-python-headless
+
+The pinned upstream is loaded directly via --upstream, without its full
+MinerU/CUDA installation. If a missing upstream optional runtime dependency
+is reported, install it in this separate venv. Run vLLM in its own environment:
+
+    HF_HUB_OFFLINE=1 vllm serve "$CACHE/models/docpilot/DocPilot-4B" \
+      --served-model-name docpilot-4b --host 127.0.0.1 --port 8088 \
+      --dtype bfloat16 --max-model-len 65536
+
+Set --model-revision to the downloaded HF snapshot revision (operator
+attestation, not verified by vLLM). Use the actual checkpoint directory.
+
+    "$CACHE/docpilot-venv/bin/python" -m benchmarks.run_document_eval_docpilot \
+      --upstream "$CACHE/DocPilot" --work "$CACHE/runs/docpilot-v1" \
+      --provider vllm --model docpilot-4b --model-revision "$DOCPILOT_REVISION" \
+      --confirm-cloud-disabled --batch-id identity-2 --batch-id power-1
+
+Luna through Pi OAuth (no paid API key, no vLLM server needed):
+
+    "$CACHE/docpilot-venv/bin/python" -m benchmarks.run_document_eval_docpilot \
+      --upstream "$CACHE/DocPilot" --work "$CACHE/runs/docpilot-v1" \
+      --provider codex --model gpt-6-luna --auth-file "$PI_AUTH/auth.json" \
+      --confirm-remote-public-datasheet --batch-id identity-2 --batch-id power-1
+
+Luna uses the identical upstream action-tag loop and page environment.
+Its inference adapter launches a restricted no-tools Pi worker for each
+policy request, serializes the upstream messages with explicit role and
+image markers, attaches the corresponding embedded images, and emulates
+stop sequences on the response. This is not native conversation-role
+parity with vLLM. Account usage and estimated API-equivalent USD costs are
+reported. Public pinned PDF only; no direct API fallback. Explicit local
+or remote confirmation and selected batches are mandatory. Both lanes
+are development-only; the new adapter needs live smoke testing.
