@@ -90,8 +90,8 @@ def test_provider_roles_and_cloud_opt_in():
     h=c.messages_for(history,"system","native","anthropic",{})
     assert h[-1]["content"][0]["tool_use_id"]=="call1"
     assert h[-2]["content"][0]["input"]=={"page":1}
-    l=c.messages_for(history,"system","native","ollama",{})
-    assert l[-1]["tool_name"]=="read_page"
+    local=c.messages_for(history,"system","native","ollama",{})
+    assert local[-1]["tool_name"]=="read_page"
     s=c.messages_for(history,"system","structured","ollama",{})
     assert [x["role"] for x in s]==["system","user","assistant","user"]
     with pytest.raises(ValueError):
