@@ -95,10 +95,13 @@ def main():
     p.add_argument("--batch-id",action="append",required=True)
     args=p.parse_args()
     args.upstream=args.upstream.resolve()
+    if args.auth_file:
+        args.auth_file=args.auth_file.resolve()
     args.work=args.work.resolve()
     args.worker_dir=args.worker_dir.resolve()
     args.runtime_root=[r.resolve() for r in args.runtime_root]
-    if min(args.steps,args.requests,args.seconds,args.turn_seconds,args.context,args.output_tokens)<1 or not 1<=args.port<=65535:
+    if (min(args.steps,args.requests,args.seconds,args.turn_seconds,args.context,args.output_tokens)<1
+            or not 1<=args.port<=65535 or args.output_tokens>=args.context):
         p.error("Invalid limits")
     auth=None
     if args.provider=="codex":
@@ -110,7 +113,7 @@ def main():
     elif not args.confirm_cloud_disabled or args.confirm_remote_public_datasheet or args.auth_file or not args.model_revision:
         p.error("Local model revision and cloud-disabled confirmation required")
     rev=subprocess.check_output(["git","-C",str(args.upstream),"rev-parse","HEAD"],text=True).strip()
-    dirty=subprocess.check_output(["git","-C",str(args.upstream),"status","--porcelain","--untracked-files=no"],text=True)
+    dirty=subprocess.check_output(["git","-C",str(args.upstream),"status","--porcelain","--untracked-files=all"],text=True)
     if rev!=policy.UPSTREAM or dirty.strip():
         p.error("Use the pinned clean DocPilot checkout "+policy.UPSTREAM)
     fixture=json.loads(v1.FIXTURE.read_text())
@@ -127,13 +130,25 @@ def main():
         p.error("Unknown batch ID")
     # Separate runtime: import the checked-out upstream package only now.
     sys.path.insert(0,str(args.upstream))
+    # Prewarm the upstream tiktoken encoding during installation; never let
+    # its import-time loader fetch a tokenizer during inference.
+    import tiktoken
+    import tiktoken.load
+    def cache_only(_url):
+        raise RuntimeError("TIKTOKEN_CACHE_MISSING: prewarm cl100k_base during setup")
+    original_read=tiktoken.load.read_file
+    tiktoken.load.read_file=cache_only
+    try:
+        tiktoken.get_encoding("cl100k_base")
+    finally:
+        tiktoken.load.read_file=original_read
     from app.agent import VLLMTagsAgent
     from app.config import NavigateConfig, ExtractConfig
     from app.llm import LLMClient, LLMConfig
     from app.schema import DocumentNode, BudgetState
     from app.tool import build_default_tool_collection
     from app.workflow.in_memory import InMemoryDocumentEnvironment
-    from openai import OpenAI
+    from openai import APIError, OpenAI
 
     class SafeEnvironment(InMemoryDocumentEnvironment):
         async def run_python(self,code,inputs=None):
@@ -253,8 +268,8 @@ def main():
                 parsed=v2.parse_response(row["raw_answer"],model)
                 row["answers"]=nav.reject_text_placeholders(rules.reconstruct(parsed,questions,contract,spans,pages,source))
                 row["status"]="structurally_valid"
-            except (ValueError,RuntimeError,KeyError,TypeError) as exc:
-                row["failure_code"]=type(exc).__name__
+            except (ValueError,RuntimeError,KeyError,TypeError,APIError) as exc:
+                row["failure_code"]=trace[-1].get("failure_code",type(exc).__name__) if trace else type(exc).__name__
             finally:
                 client.close()
                 if state is not None:

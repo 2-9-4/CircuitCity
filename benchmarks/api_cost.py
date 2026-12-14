@@ -22,7 +22,7 @@ CARDS={
 
 
 def rate_card(provider,model,override=None):
-    if provider=="ollama":
+    if provider in ("ollama","vllm"):
         if override is not None:
             raise ValueError("Local models do not have API-equivalent rates")
         return None
@@ -135,7 +135,7 @@ def main():
     a=p.parse_args()
     obj=json.loads(a.report.read_text())
     card=rate_card(obj["provider"],obj["model"],a.api_rates)
-    if obj["provider"]=="ollama":
+    if obj["provider"] in ("ollama","vllm"):
         print("Local model: no API cost estimate.")
         return 0
     if a.api_rates is None and "api_rate_card" in obj:

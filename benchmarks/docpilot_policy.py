@@ -181,6 +181,12 @@ class PolicyTransport:
             return httpx.Response(200,json=data)
         except Exception as exc:
             event["error"]=type(exc).__name__
+            if isinstance(exc,AgentError):
+                event["failure_code"]=str(exc)
+            elif isinstance(exc,httpx.HTTPStatusError):
+                event["failure_code"]=f"VLLM_HTTP_{exc.response.status_code}"
+            elif isinstance(exc,ValueError):
+                event["failure_code"]="VLLM_OR_POLICY_RESPONSE_INVALID"
             # Never persist credentials, HTTP error bodies or raw headers.
             raise RuntimeError("DOC_PILOT_POLICY_FAILED") from None
         finally:

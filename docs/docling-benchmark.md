@@ -403,6 +403,8 @@ the shared CircuitCity validator; image-only findings remain unqualified.
     python -m venv "$CACHE/docpilot-venv"
     "$CACHE/docpilot-venv/bin/pip" install -e . \
       openai PyYAML tqdm python-dotenv requests tiktoken numpy pillow opencv-python-headless
+    export TIKTOKEN_CACHE_DIR="$CACHE/tiktoken"
+    "$CACHE/docpilot-venv/bin/python" -c 'import tiktoken; tiktoken.get_encoding("cl100k_base")'
 
 The pinned upstream is loaded directly via --upstream, without its full
 MinerU/CUDA installation. If a missing upstream optional runtime dependency
