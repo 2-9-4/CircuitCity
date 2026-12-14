@@ -80,7 +80,7 @@ def main():
         "engine": "structured_action", "steps":args.steps, "fieldwise":args.fieldwise,
         "thinking": args.think,
         "context": args.context, "output_tokens": args.output_tokens, "seconds": args.seconds,
-        "retrieval": "agentic_docling_v1", "system": SYSTEM, "navigation_system":agent.SYSTEM,
+        "retrieval": "agentic_docling_v2", "system": SYSTEM, "navigation_system":agent.SYSTEM,
     }
     run_id = v1.digest(v1.stable(config))
     run = args.work.resolve() / run_id
@@ -128,7 +128,8 @@ def main():
             task={"part":source["mpn"],"questions":questions,
                   "requested_members":{q["field_id"]:contract["fields"][q["field_id"]]["members"] for q in questions}}
             row={"batch_id":bid,"field_ids":[q["field_id"] for q in questions],
-                 "status":"failed","answers":[],"usage":None,"navigation":[]}
+                 "status":"failed","answers":[],"usage":None,"navigation":[],
+                 "attempt_directory":str(attempt.relative_to(run))}
             try:
                 # Reserve time for final extraction, not a token quota.
                 nav_deadline=deadline-min(120,args.seconds/4)
@@ -142,10 +143,12 @@ def main():
                 row["navigation_stop"]=asyncio.run(agent.navigate(
                     backend,session,task,context=args.context,output=args.output_tokens,
                     steps=args.steps,deadline=nav_deadline,trace=row["navigation"],on_step=on_step))
+                print(f"  {bid} navigation stop: {row['navigation_stop']}",flush=True)
                 spans=session.spans()
                 row["supplied_spans"]=[{"page":s.page,"first_line":s.first,"last_line":s.last} for s in spans]
                 if not spans:
-                    raise ValueError("NO_READ_EVIDENCE")
+                    raise ValueError("NO_READ_EVIDENCE" if row["navigation_stop"]=="MODEL_FINISHED"
+                                     else "NAVIGATION_"+row["navigation_stop"])
                 evidence="\n\n".join(s.render() for s in spans)
                 (attempt/"evidence.txt").write_text(evidence)
                 row["evidence_sha256"]=v1.digest(evidence.encode())

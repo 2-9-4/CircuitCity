@@ -238,3 +238,14 @@ layout hints for actually read rows. The section tree ignores TOC dot
 leaders (including the Unicode word joiner in printed page numbers).
 Reports include combined reported navigation and extraction token counts;
 these are instrumentation, not a cumulative optimization target.
+
+Navigation loop correction: read_section now covers up to six pages by
+default (including subsections), with explicit continuation and adjustable
+page/line bounds. Repeated fully covered reads return a compact already_read
+response rather than duplicate evidence. Search results mark previously read
+ranges without changing ranking. Three consecutive non-progress actions stop
+navigation; final extraction can still use actual accumulated evidence.
+Provider failures are recorded even before the first action, and no-evidence
+failures retain the navigation stop code. Interrupted attempts are kept
+rather than overwritten on resume. These are general control-flow changes,
+not answer-specific extraction heuristics.

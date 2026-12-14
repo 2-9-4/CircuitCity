@@ -65,3 +65,54 @@ def test_toc_word_joiner_does_not_shadow_body_section():
         assert session.execute("read_page",a.ReadPage(page=1))["text"].find("Voltage limits")!=-1
     finally:
         index.close()
+
+
+def test_section_read_spans_pages_and_repeat_is_no_progress():
+    pages=[["Chapter 1. Specifications","1.1. Package","First page"],
+           ["1.1.1. Dimensions","Body dimensions on second page"],
+           ["1.2. Other","Not in section"]]
+    index=a.Index(pages,["","",""])
+    try:
+        session=a.Session(index)
+        args=a.ReadSection(section_id="1.1")
+        first=session.execute("read_section",args)
+        assert [p["page"] for p in first["pages"]]==[1,2]
+        assert first["continuation"] is None
+        assert "Body dimensions" in first["pages"][1]["text"]
+        second=session.execute("read_section",args)
+        assert second["already_read"] and second["new_lines"]==0
+        assert len(session.reads)==2
+        assert all("text" not in p for p in second["pages"])
+    finally:
+        index.close()
+
+def test_repeated_reads_stop():
+    index=a.Index([["Chapter 1. Overview","Voltage 3.3 V"]],[""])
+    try:
+        session=a.Session(index)
+        class Fake:
+            async def chat(self,request):
+                return SimpleNamespace(content=a.dump({"action":{"tool":"read_page","arguments":{"page":1}}}),
+                    usage=Usage(input_tokens=100,output_tokens=20,tool_calls=0,cost_usd_micros=0))
+        trace=[]
+        stop=asyncio.run(a.navigate(Fake(),session,{"question":"Voltage"},
+            context=8192,output=512,steps=50,deadline=time.monotonic()+10,trace=trace))
+        assert stop=="NO_NAVIGATION_PROGRESS"
+        assert len(trace)==4
+        assert len(session.reads)==1
+    finally:
+        index.close()
+
+def test_provider_failure_is_traced():
+    index=a.Index([["Chapter 1. Overview","Voltage 3.3 V"]],[""])
+    try:
+        class Fake:
+            async def chat(self,request):
+                raise a.BackendError("INCOMPLETE_GENERATION")
+        trace=[]
+        stop=asyncio.run(a.navigate(Fake(),a.Session(index),{"question":"Voltage"},
+            context=8192,output=512,steps=50,deadline=time.monotonic()+10,trace=trace))
+        assert stop=="INCOMPLETE_GENERATION"
+        assert trace==[{"step":1,"error":"INCOMPLETE_GENERATION","phase":"provider"}]
+    finally:
+        index.close()
