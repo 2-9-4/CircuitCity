@@ -170,7 +170,7 @@ def main():
             cost={"api_rate_card":rates,"api_cost_estimate":api_cost.summarize(rows,rates)}
             for row in rows:
                 row["api_cost_estimate"]=api_cost.estimate(row,rates)
-        combined=scheduling.aggregate(rows)
+        combined=scheduling.aggregate(rows,contract)
         members=Counter(m["status"] for a in combined for m in a["members"].values())
         fields=Counter(a["status"] for a in combined)
         v1.write_json(report,{"schema_version":1,"benchmark":"docling_unified",

@@ -40,3 +40,11 @@ def test_aggregate_restores_supply_domain_coverage():
     assert member["status"]=="partial"
     assert member["missing_discovered_domains"]==["iovdd"]
     assert rows[1]["answers"][0]["members"]["ranges"]["status"]=="proposed"
+
+
+def test_partial_selection_does_not_mark_field_found():
+    rows=[{"answers":[{"field_id":"x","members":{"width":{"status":"proposed","value":7}}}]}]
+    a=t.aggregate(rows,CONTRACT)[0]
+    assert a["status"]=="partial"
+    assert a["unattempted_members"]==["count"]
+    assert set(a["members"])=={"width"}

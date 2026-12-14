@@ -49,7 +49,7 @@ def plan(batches, contract, granularity):
     return tasks
 
 
-def aggregate(rows):
+def aggregate(rows, contract=None):
     """One answer per field; restore cross-field coverage after splitting.
 
     Task reports remain immutable. This is a derived report view, not an
@@ -67,6 +67,12 @@ def aggregate(rows):
     for a in result:
         rules.field_status(a)
     rules.coverage(result)
+    if contract is not None:
+        for a in result:
+            missing=sorted(set(contract["fields"][a["field_id"]]["members"])-set(a["members"]))
+            a["unattempted_members"]=missing
+            if missing and a["status"]=="found":
+                a["status"]="partial"
     return result
 
 
