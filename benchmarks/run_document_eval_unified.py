@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Public-fixture-only unified document research benchmark. Local by default."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+from collections import Counter
+from contextlib import closing
+import json
+from pathlib import Path
+import sys
+import time
+from uuid import NAMESPACE_URL, uuid4, uuid5
+
+from benchmarks import document_agent as agent
+from benchmarks import document_unified as unified
+from benchmarks import document_conversation as conversation
+from benchmarks import document_evidence_v3 as rules
+from benchmarks import document_navigation as nav
+from benchmarks import run_document_eval_docling as baseline
+from benchmarks import run_document_eval_v2 as v2
+from circuitcity.agents.isolation import verify_local
+from circuitcity.contracts.profiles import Capabilities, ExecutionProfile
+from circuitcity.parts.evidence import extract_pdf_text
+from circuitcity.providers.ollama import OllamaBackend
+
+v1=v2.v1
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--cache",type=Path,required=True)
+    p.add_argument("--pdf",type=Path,default=v1.ROOT/"pdfs/rp2040-datasheet.pdf")
+    p.add_argument("--work",type=Path,required=True)
+    p.add_argument("--provider",choices=("ollama","openai","anthropic"),default="ollama")
+    p.add_argument("--transport",choices=("structured","native"))
+    p.add_argument("--model",required=True)
+    p.add_argument("--digest")
+    p.add_argument("--version")
+    p.add_argument("--confirm-cloud-disabled",action="store_true")
+    p.add_argument("--allow-paid-public-benchmark",action="store_true")
+    p.add_argument("--think",choices=("off","on"),default="off")
+    p.add_argument("--steps",type=int,default=50,help="maximum provider requests per batch, including retries")
+    p.add_argument("--context",type=int,default=65536)
+    p.add_argument("--output-tokens",type=int,default=8192)
+    p.add_argument("--seconds",type=int,default=900)
+    p.add_argument("--turn-seconds",type=int,default=180)
+    p.add_argument("--batch-id",action="append",default=[])
+    p.add_argument("--retry-failed",action="store_true")
+    args=p.parse_args()
+    if min(args.steps,args.context,args.output_tokens,args.seconds,args.turn_seconds)<1 or args.output_tokens>=args.context:
+        p.error("Invalid limits")
+    transport=args.transport or ("structured" if args.provider=="ollama" else "native")
+    if args.provider=="ollama":
+        if not args.digest or not args.version or not args.confirm_cloud_disabled or args.allow_paid_public_benchmark:
+            p.error("Local execution requires digest/version and cloud-disabled confirmation")
+    else:
+        if not args.allow_paid_public_benchmark or args.confirm_cloud_disabled or args.digest or args.version:
+            p.error("Cloud requires explicit --allow-paid-public-benchmark and no local credentials/options")
+        if transport!="native" or args.think!="off":
+            p.error("Cloud uses native tools with provider-default reasoning")
+        if not args.batch_id:
+            p.error("Cloud requires explicit --batch-id to bound paid requests")
+    fixture=json.loads(v1.FIXTURE.read_text())
+    contract=json.loads(v2.CONTRACT.read_text())
+    source=fixture["source"]
+    raw=args.pdf.read_bytes()
+    if v1.digest(raw)!=source["sha256"]:
+        p.error("Exact pinned public RP2040 PDF required")
+    manifest,markdown=baseline.load_cache(args.cache,source)
+    pages=[x.splitlines() for x in extract_pdf_text(raw)]
+    if len(pages)!=len(markdown):
+        p.error("Poppler and Docling page count mismatch")
+    jobs=list(v1.batches(fixture,3))
+    if set(args.batch_id)-{bid for bid,_ in jobs}:
+        p.error("Unknown batch ID")
+    config={"fixture":fixture,"contract":contract,"cache":manifest,
+        "page_text_sha256":v1.digest(v1.stable(pages)),
+        "script_hashes":{Path(m.__file__).name:v1.digest(Path(m.__file__).read_bytes())
+            for m in (v1,v2,baseline,agent,unified,conversation,rules,nav,agent.retrieval,sys.modules[__name__])},
+        "provider":args.provider,"model":args.model,"digest":args.digest,"version":args.version,
+        "transport":transport,"thinking":args.think,"steps":args.steps,"context":args.context,
+        "output_tokens":args.output_tokens,"seconds":args.seconds,"turn_seconds":args.turn_seconds,
+        "system":unified.SYSTEM,"benchmark":"unified_v1"}
+    run_id=v1.digest(v1.stable(config))
+    run=args.work.resolve()/run_id
+    run.mkdir(parents=True,exist_ok=True)
+    diagnostics=[]
+    if args.provider=="ollama":
+        profile=ExecutionProfile(profile_id=uuid5(NAMESPACE_URL,run_id),
+            engine="direct",engine_version="1",backend="ollama_local",backend_version=args.version,
+            model=args.model,model_revision=args.digest,auth="none",billing="local_compute",
+            network="loopback",tier="T1",capabilities=Capabilities(
+                structured_output=True,tool_calling=transport=="native",context_tokens=args.context))
+        verify_local(profile,"http://127.0.0.1:11434",time.time()+30)
+        backend=conversation.LocalConversation(OllamaBackend(profile,cloud_disabled=True,
+            diagnostic=diagnostics.append))
+    else:
+        backend=conversation.CloudConversation(args.provider,args.model,allow_paid=True)
+    v1.write_json(run/"config.json",config)
+    report=run/"report.json"
+    rows=json.loads(report.read_text())["batches"] if report.exists() else []
+    done={row["batch_id"] for row in rows if not args.retry_failed or row["status"]=="structurally_valid"}
+
+    def save():
+        members=Counter(m["status"] for row in rows for a in row["answers"] for m in a["members"].values())
+        fields=Counter(a["status"] for row in rows for a in row["answers"])
+        v1.write_json(report,{"schema_version":1,"benchmark":"docling_unified",
+            "run_id":run_id,"status":"development_unscored","qualification":False,
+            "provider":args.provider,"model":args.model,"transport":transport,
+            "full_document_pages":len(pages),"expected_batches":len(jobs),
+            "expected_fields":sum(len(qs) for _,qs in jobs),
+            "expected_members":sum(len(f["members"]) for f in contract["fields"].values()),
+            "attempted_batches":len(rows),"structurally_valid_batches":sum(
+                row["status"]=="structurally_valid" for row in rows),
+            "complete":len(rows)==len(jobs),"field_status_counts":dict(fields),
+            "member_status_counts":dict(members),"batches":rows})
+
+    print("Report:",report,flush=True)
+    save()
+    with closing(agent.Index(pages,markdown)) as index:
+        for bid,questions in jobs:
+            if bid in done or (args.batch_id and bid not in args.batch_id):
+                continue
+            attempt=run/"attempts"/bid
+            if attempt.exists():
+                attempt=attempt.with_name(f"{bid}-retry-{uuid4().hex[:8]}")
+            attempt.mkdir(parents=True,exist_ok=False)
+            session=unified.UnifiedSession(index,questions,contract,source)
+            task={"part":source["mpn"],"questions":questions,
+                  "requested_members":{q["field_id"]:contract["fields"][q["field_id"]]["members"] for q in questions}}
+            trace=[]
+            diagnostics.clear()
+            start=time.monotonic()
+            row={"batch_id":bid,"field_ids":[q["field_id"] for q in questions],
+                 "attempt_directory":str(attempt.relative_to(run)),
+                 "status":"running","answers":session.answers,"navigation":trace}
+
+            def checkpoint(event=None):
+                row["answers"]=session.answers
+                row["raw_proposal"]=session.raw
+                row["submissions"]=session.submissions
+                row["supplied_spans"]=[{"page":s.page,"first_line":s.first,"last_line":s.last}
+                    for s in session.reader.spans()]
+                row["elapsed_ms"]=round((time.monotonic()-start)*1000)
+                row["diagnostics"]=list(diagnostics)
+                row["total_reported_usage"]={k:sum(e["usage"][k] for e in trace
+                    if e.get("usage") and type(e["usage"].get(k)) is int)
+                    for k in ("input_tokens","output_tokens","tool_calls")}
+                row["usage_unreported_turns"]=sum(not e.get("usage") or
+                    any(e["usage"].get(k) is None for k in ("input_tokens","output_tokens")) for e in trace)
+                v1.write_json(attempt/"status.json",row)
+                if event:
+                    calls=[c["name"] for c in event.get("calls",[])]
+                    counts=Counter(m["status"] for a in session.answers for m in a["members"].values())
+                    print(f"  {bid} step {event['step']}: {calls} {event.get('error','')} "
+                          f"{dict(counts)}",flush=True)
+            print(f"{bid}: start",flush=True)
+            checkpoint()
+            try:
+                stop=asyncio.run(unified.run(backend,session,task,transport=transport,
+                    context=args.context,output=args.output_tokens,steps=args.steps,
+                    deadline=start+args.seconds,thinking=args.think=="on",trace=trace,
+                    on_event=checkpoint,turn_seconds=args.turn_seconds))
+                row["navigation_stop"]=stop
+                # A finished negative-control session can deliberately abstain.
+                row["status"]="structurally_valid" if session.submissions or session.finished else "failed"
+                if row["status"]=="failed":
+                    row["failure_code"]=stop
+            except KeyboardInterrupt:
+                row["status"]="interrupted"
+                checkpoint()
+                raise
+            finally:
+                checkpoint()
+            (attempt/"evidence.txt").write_text("\n\n".join(s.render() for s in session.reader.spans()))
+            rows[:]=[x for x in rows if x["batch_id"]!=bid]
+            rows.append(row)
+            save()
+            print(f"{bid}: {row['status']} {row['navigation_stop']} "
+                  f"({len(trace)} requests, {row['elapsed_ms']} ms)",flush=True)
+    print(report,flush=True)
+    return 0 if all(r["status"]=="structurally_valid" for r in rows) else 1
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

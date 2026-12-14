@@ -262,3 +262,57 @@ after matching source/fixture/contract/cache fingerprints and replaying
 the read tools against the current pinned source. Search previews are
 not evidence. A replay is a distinct extraction-only experiment, not a
 new navigation measurement. The original trace is preserved. 
+
+
+## Unified agent research (development, unqualified)
+
+The original Docling and two-stage agentic runners remain unchanged. Run
+the unified loop using the same verified complete Docling cache. It keeps
+real assistant/user turns for structured actions, or assistant tool calls
+and tool responses for native transport. Submissions are incremental,
+typed per questionnaire field; the existing provenance validators return
+rejections in the same conversation. Read tools expose paragraph and
+physical-row evidence IDs, resolved only to previously read source lines.
+Explicit corrections are required to change an already accepted value.
+No answer-specific deterministic extraction is added. Thinking defaults
+off; an incomplete thinking generation retries once from the unchanged
+history with thinking disabled. Failed generation usage is retained when
+reported. Status checkpoints preserve partial answers and action traces;
+completed batches resume, interrupted batches start a new attempt.
+
+Local smoke test:
+
+    MODEL=qwen3.5:4b
+    DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | jq -r --arg m "$MODEL" '.models[] | select(.name==$m) | .digest')
+    VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | jq -r .version)
+    python -m benchmarks.run_document_eval_unified \
+      --cache "$CACHE/parsed" --work "$CACHE/runs/unified-v1" \
+      --model "$MODEL" --digest "$DIGEST" --version "$VERSION" \
+      --confirm-cloud-disabled --batch-id identity-2 --batch-id power-1
+
+Use --transport native to test Ollama function calling separately.
+--think on tests the incomplete-generation recovery; --retry-failed
+reruns failed batches, retaining earlier attempt files. Remove batch
+filters for a complete local run.
+
+Cloud baseline is explicit, separate and limited to the exact pinned
+public RP2040 PDF and questionnaire. Only selected document passages
+and task content go to the selected paid API. No automatic fallback,
+no arbitrary project document, no Codex/Claude subscription usage.
+Set OPENAI_API_KEY or ANTHROPIC_API_KEY in the shell (do not commit it).
+Choose an actual tool-capable API model ID available to your account.
+
+    python -m benchmarks.run_document_eval_unified \
+      --provider openai --model "$OPENAI_MODEL" \
+      --allow-paid-public-benchmark --cache "$CACHE/parsed" \
+      --work "$CACHE/runs/unified-v1" --batch-id identity-2 --batch-id power-1 \
+      --steps 30
+
+Anthropic: replace --provider openai --model "$OPENAI_MODEL" with
+--provider anthropic --model "$ANTHROPIC_MODEL". Each step is at most one
+provider request; no pricing assumption or dollar cap. Usage is recorded
+and resolved cloud model IDs are recorded if returned. Cloud reasoning
+uses provider defaults; --think on is local-only. API integration tests
+use mock HTTP, not credentials or a live API. No qualification claims
+are made by structural evidence validation; independent semantic scoring,
+table completeness and broader document coverage still need evaluation.
