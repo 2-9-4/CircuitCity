@@ -463,3 +463,15 @@ The installed port's chat template and multimodal projector remain
 operator responsibilities. The report records modality, model digest,
 daemon version, policy token usage and raw returned action text. This
 is not a claim of parity with the upstream unquantized vLLM checkpoint.
+
+
+### Bounded completion review
+
+The unified session now defers its first incomplete finish once, returns
+the exact pending members, and asks the agent to submit already-supported
+answers or inspect promising unread source passages. A second finish may
+retain unresolved or rejected members; no forced answers or gold-aware
+exceptions. Complete submissions finish immediately. The same host tool
+rule applies to native, structured, and Pi Codex lanes. Existing request
+and wall-time limits remain in force. The trace records the deferred
+finish as PENDING_MEMBER_REVIEW; it does not count as a completed session.

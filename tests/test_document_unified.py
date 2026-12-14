@@ -74,10 +74,11 @@ def test_incomplete_turn_retries_without_thinking_and_keeps_roles(session):
             return {"complete":True,"calls":[{"id":str(self.n),**call}],"usage":c.usage(100,20)}
     trace=[]
     stop=asyncio.run(u.run(Fake(),session,{},transport="native",context=16384,
-        output=8192,steps=5,deadline=time.monotonic()+10,thinking=True,trace=trace))
+        output=8192,steps=6,deadline=time.monotonic()+10,thinking=True,trace=trace))
     assert stop=="MODEL_FINISHED"
     assert trace[0]["usage"]["output_tokens"]==8192
     assert session.submissions==1
+    assert trace[-2]["results"][0]["reason"]=="PENDING_MEMBER_REVIEW"
 
 
 def test_provider_roles_and_cloud_opt_in():
@@ -163,3 +164,25 @@ def test_pi_bridge_calls_on_host_event_loop(session):
         assert result["error"]=="UNAUTHORIZED"
         assert len(trace)==2
     asyncio.run(exercise())
+
+
+def test_incomplete_finish_gets_one_review_then_allows_abstention(session):
+    result=session.execute("finish",{"reason":"Not found"})
+    assert result["finished"] is False
+    assert result["reason"]=="PENDING_MEMBER_REVIEW"
+    assert not session.finished
+    assert result["pending"][0]["members"]=={"body_width_mm":"unresolved","pin_count":"unresolved"}
+    result=session.execute("finish",{"reason":"No supported evidence"})
+    assert result["finished"] is True
+    assert session.finished
+    assert session.state()["x"]=={"body_width_mm":"unresolved","pin_count":"unresolved"}
+
+
+def test_complete_finish_requires_no_extra_review(session):
+    session.execute("read_page",{"page":1})
+    session.execute("submit_x",{
+        "body_width_mm":{"value":7.0,"conditions":[],"evidence":["p1l3"]},
+        "pin_count":{"value":56,"conditions":[],"evidence":["p1l2"]}})
+    assert session.pending()==[]
+    assert session.execute("finish",{"reason":"All members sourced"})["finished"]
+    assert not session.finish_reviewed
