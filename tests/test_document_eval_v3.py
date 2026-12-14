@@ -108,3 +108,36 @@ def test_rating_context_cannot_be_borrowed_from_another_table():
         r.evidence_cell(row,spec,"absolute_supply","limits",spans,pages,src)
     assert r.evidence_cell(row,spec,"operating_supply","ranges",spans,pages,src)
     assert not list(r.quantities("12 MB/s","mbps"))
+
+
+def test_split_supply_specifications_caption():
+    pages=[["5.6. Power Supplies",
+            "",
+            "Table 655.",
+            "Power Supply Specifications",
+            "    Power Supply                Supplies               Min                    Typ                    Max                   Units",
+            "            a",
+            "    IOVDD                       Digital IO             1.62                 1.8 / 3.3                3.63                    V",
+            "            b",
+            "    DVDD                      Digital core             1.05                   1.1                    1.16                    V",
+            "    VREG_VIN                Voltage regulator          1.62                 1.8 / 3.3                3.63                    V",
+            "    USB_VDD                    USB PHY                 3.135                  3.3                    3.63                    V",
+            "                 c",
+            "    ADC_AVDD                      ADC                  1.62                   3.3                    3.63                    V"]]
+    spans=[v2.render_span(1,1,13,pages)]
+    spec={"domain":"text","minimum_v":"number?","maximum_v":"number?","nominal_v":"number?"}
+    src={"document_id":"test","sha256":"a"*64}
+    for line,domain,lo,hi in [(7,"IOVDD",1.62,3.63),(9,"DVDD",1.05,1.16),
+                              (10,"VREG_VIN",1.62,3.63),(11,"USB_VDD",3.135,3.63),
+                              (13,"ADC_AVDD",1.62,3.63)]:
+        row={"domain":domain,"minimum_v":lo,"maximum_v":hi,"nominal_v":None,
+             "conditions":[],"evidence":[f"p1l{line}"]}
+        accepted=r.evidence_cell(row,spec,"operating_supply","ranges",spans,pages,src)
+        assert any(c["quote"]=="Power Supply Specifications" for c in accepted["table_context"])
+        with pytest.raises(ValueError,match="SUPPLY_BOUND_COLUMN_NOT_SUPPORTED"):
+            r.evidence_cell(row,spec,"absolute_supply","limits",spans,pages,src)
+    # A bare Min/Typ/Max header without the supply-specification label
+    # cannot establish operating-rating semantics.
+    pages[0][3]="Unclassified measurements"
+    with pytest.raises(ValueError,match="SUPPLY_BOUND_COLUMN_NOT_SUPPORTED"):
+        r.evidence_cell(row,spec,"operating_supply","ranges",spans,pages,src)

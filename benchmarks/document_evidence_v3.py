@@ -153,6 +153,15 @@ def nearby_context(pages, page, first, spans):
             result.append((i,line))
         elif CAPTION.match(line) or ABSOLUTE.search(line) or OPERATING.search(line):
             result.append((i,line))
+            # Poppler often puts the numbered caption and its title on
+            # separate physical lines. Capture that title, but never cross
+            # this table boundary into an unrelated rating class.
+            if CAPTION.match(line) and i+1<first and covered(i+1):
+                title=lines[i]
+                if (title.strip() and not heading(title) and not SECTION.match(title)
+                        and not CAPTION.match(title) and len(title.strip())<=200):
+                    if not any(j==i+1 for j,_ in result):
+                        result.insert(len(result)-1,(i+1,title))
             break
     return list(reversed(result))
 
@@ -246,6 +255,15 @@ def rating_matches(field, local):
     labels="\n".join(h for _,h in local)
     absolute=bool(ABSOLUTE.search(labels))
     operating=bool(OPERATING.search(labels))
+    # A supply-specifications caption with explicit Min/Typ/Max columns
+    # is an operating specification, not a stress table. Require both
+    # local signals and reject any conflicting absolute-rating label.
+    # No part number, table number, page, domain or expected value is used.
+    supply_spec=bool(re.search(r"\bpower supply specifications\b",labels,re.I))
+    typical_header=any(heading(h) and all(any(v.casefold().startswith(k)
+                       for _,v in columns(h)) for k in ("min","typ","max"))
+                       for _,h in local)
+    operating=operating or (supply_spec and typical_header)
     return absolute and not operating if field=="absolute_supply" else operating and not absolute
 
 
