@@ -160,3 +160,28 @@ def test_operating_nominal_from_typical_column():
     with pytest.raises(ValueError,match="NOMINAL_VALUE_CONTEXT_REQUIRED"):
         r.evidence_cell({**row,"nominal_v":3.3,"evidence":["p1l4","p1l5"]},
                         spec,"operating_supply","ranges",spans,pages,src)
+
+
+def test_prose_shared_unit_between_range():
+    assert set(r.quantities("Designed for crystals between 5 and 15 MHz","mhz"))=={5,15}
+    assert 5 not in set(r.quantities("There are 5 pins and 15 MHz clock","mhz"))
+    assert -40 in set(r.quantities("between −40 and 85 °C","c"))
+
+
+def test_dma_transfer_width_is_not_channel_capacity():
+    pages=[["The DMA can perform one read access and one write access, up to 32 bits in size, every clock cycle. There are 12 independent",
+            "channels, each which supervise a sequence of bus transfers.",
+            "The DMA IP supports up to 12 channels."]]
+    spans=[v2.render_span(1,1,3,pages)]
+    src={"document_id":"test","sha256":"a"*64}
+    cell={"value":12,"conditions":[],"evidence":["p1l1-p1l2"]}
+    assert r.evidence_cell(cell,{"value":"int"},"dma","implemented_channel_count",spans,pages,src)["value"]==12
+    with pytest.raises(ValueError,match="GENERIC_IP_CAPACITY"):
+        r.evidence_cell({**cell,"evidence":["p1l3"]},{"value":"int"},
+                        "dma","implemented_channel_count",spans,pages,src)
+
+
+def test_usb_same_role_multiple_rates():
+    contract=json.loads(v2.CONTRACT.read_text())
+    rule=contract["fields"]["usb"]["members"]["signalling_rates"]
+    assert r.row_key({"mode":"Host","rate_mbps":12},rule)!=r.row_key({"mode":"Host","rate_mbps":1.5},rule)

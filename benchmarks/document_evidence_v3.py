@@ -123,6 +123,12 @@ def quantities(text, expected):
         f=factor(m[3],expected)
         yield Decimal(m[1])*f
         yield Decimal(m[2])*f
+    # A prose range can share a unit after the second endpoint.
+    # Restrict "and" to an explicit between-range.
+    for m in re.finditer(r"\bbetween\s+("+n+r")\s+and\s+("+n+r")\s*("+u+r")"+end,text):
+        f=factor(m[3],expected)
+        yield Decimal(m[1])*f
+        yield Decimal(m[2])*f
 
 
 def columns(line):
@@ -300,10 +306,15 @@ def evidence_cell(cell, columns_spec, field, member, spans,pages,source):
         if not unit:
             if not count_supported(val,text,actual_name):
                 raise ValueError("COUNT_NOT_SUPPORTED")
-            if actual_name=="implemented_channel_count" and re.search(
-                r"\b(?:configur(?:able|ed)|up to|maximum)\b",norm(text)
-            ) and not re.search(r"\brp2040\b",norm(text)):
-                raise ValueError("GENERIC_IP_CAPACITY")
+            if actual_name=="implemented_channel_count" and not re.search(r"\brp2040\b",norm(text)):
+                # Scope generic IP qualifiers to the count statement,
+                # rather than e.g. a preceding transfer-width sentence.
+                statements=re.split(r"[.!?;]\s+",norm(text))
+                relevant=[s for s in statements if re.search(r"\bchannels?\b",s)
+                          and count_supported(val,s,actual_name)]
+                if relevant and all(re.search(r"\b(?:configur(?:able|ed)|up to|maximum)\b",s)
+                                    for s in relevant):
+                    raise ValueError("GENERIC_IP_CAPACITY")
             continue
         target=Decimal(str(val))
         bound=next((k for k in ("min","max","nom") if actual_name.startswith(

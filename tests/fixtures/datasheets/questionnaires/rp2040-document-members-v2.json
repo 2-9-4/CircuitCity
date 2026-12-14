@@ -259,7 +259,8 @@
             "rate_mbps": "number"
           },
           "key": [
-            "mode"
+            "mode",
+            "rate_mbps"
           ]
         }
       },

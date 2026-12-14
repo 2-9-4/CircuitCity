@@ -28,7 +28,11 @@ you have researched, then inspect the validation feedback. Correct rejected
 values or citations, and keep researching unresolved members. Cite an actual
 source data row or paragraph, not just a heading or search preview. Read before
 citing. Evidence IDs are the b... or r... IDs returned by read tools, or original
-p...l... line IDs/ranges. Use [] for no qualifiers. Distinguish operating from
+p...l... line IDs/ranges. Never construct a b/r ID for a subrange of an actual
+block. On INVALID_LINE_ID, use exact p...l... ranges from the already-read
+numbered lines instead. On COUNT_NOT_SUPPORTED or VALUE_UNIT_NOT_SUPPORTED,
+check another source passage that explicitly states the count or unit; do not
+repeat a rejected citation unchanged. Use [] for no qualifiers. Distinguish operating from
 absolute ratings, nominal from guaranteed limits, body from land pattern,
 example from requirement, and implemented device capacity from generic IP.
 Do not guess or force answers to undocumented questions. Use null for unknown
