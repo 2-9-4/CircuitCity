@@ -143,3 +143,23 @@ def test_wrapped_paragraph_and_table_row_citations():
         assert any(b["id"].startswith("r") and b["source"]=="p1l6" for b in blocks)
     finally:
         index.close()
+
+
+def test_pi_bridge_calls_on_host_event_loop(session):
+    from benchmarks.document_pi_unified import SessionBridge
+    async def exercise():
+        trace=[]
+        bridge=SessionBridge(session,asyncio.get_running_loop(),time.time()+10,trace,None,2)
+        assert any(t["name"]=="submit_x" for t in bridge.list(bridge.token))
+        result=await asyncio.to_thread(bridge.call,bridge.token,"read_page",{"page":1})
+        assert result["ok"] and result["result"]["new_lines"]>0
+        result=await asyncio.to_thread(bridge.call,bridge.token,"submit_x",
+            {"body_width_mm":{"value":7.0,"conditions":[],"evidence":["p1l3"]}})
+        assert result["result"]["current_status"]["x"]["body_width_mm"]=="proposed"
+        result=await asyncio.to_thread(bridge.call,bridge.token,"finish",{"reason":"done"})
+        assert result["error"]=="TOOL_CALL_LIMIT"
+        bridge.revoke()
+        result=await asyncio.to_thread(bridge.call,bridge.token,"read_page",{"page":1})
+        assert result["error"]=="UNAUTHORIZED"
+        assert len(trace)==2
+    asyncio.run(exercise())

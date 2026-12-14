@@ -7,6 +7,7 @@ import asyncio
 from collections import Counter
 from contextlib import closing
 import json
+import shutil
 from pathlib import Path
 import sys
 import time
@@ -15,6 +16,8 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from benchmarks import document_agent as agent
 from benchmarks import document_unified as unified
 from benchmarks import document_conversation as conversation
+from benchmarks import document_pi_unified as pi
+from circuitcity.agents.process import AgentError
 from benchmarks import document_evidence_v3 as rules
 from benchmarks import document_navigation as nav
 from benchmarks import run_document_eval_docling as baseline
@@ -32,13 +35,19 @@ def main():
     p.add_argument("--cache",type=Path,required=True)
     p.add_argument("--pdf",type=Path,default=v1.ROOT/"pdfs/rp2040-datasheet.pdf")
     p.add_argument("--work",type=Path,required=True)
-    p.add_argument("--provider",choices=("ollama","openai","anthropic"),default="ollama")
+    p.add_argument("--provider",choices=("ollama","codex","openai","anthropic"),default="ollama")
     p.add_argument("--transport",choices=("structured","native"))
     p.add_argument("--model",required=True)
     p.add_argument("--digest")
     p.add_argument("--version")
     p.add_argument("--confirm-cloud-disabled",action="store_true")
     p.add_argument("--allow-paid-public-benchmark",action="store_true")
+    p.add_argument("--confirm-remote-public-datasheet",action="store_true")
+    p.add_argument("--auth-file",type=Path)
+    p.add_argument("--reasoning",choices=("low","medium"),default="low")
+    p.add_argument("--node",type=Path,default=shutil.which("node"))
+    p.add_argument("--worker-dir",type=Path,default=Path(__file__).resolve().parents[1]/"pi-worker")
+    p.add_argument("--runtime-root",type=Path,action="append",default=[])
     p.add_argument("--think",choices=("off","on"),default="off")
     p.add_argument("--steps",type=int,default=50,help="maximum provider requests per batch, including retries")
     p.add_argument("--context",type=int,default=65536)
@@ -51,7 +60,27 @@ def main():
     if min(args.steps,args.context,args.output_tokens,args.seconds,args.turn_seconds)<1 or args.output_tokens>=args.context:
         p.error("Invalid limits")
     transport=args.transport or ("structured" if args.provider=="ollama" else "native")
-    if args.provider=="ollama":
+    auth=None
+    if args.provider=="codex":
+        if (not args.confirm_remote_public_datasheet or not args.auth_file or
+                args.allow_paid_public_benchmark or args.confirm_cloud_disabled or
+                args.digest or args.version or transport!="native" or args.think!="off" or
+                not args.batch_id or args.model!="gpt-6-luna"):
+            p.error("Codex requires gpt-6-luna, explicit public-datasheet confirmation, private Pi OAuth file and batch selection")
+        if not args.node:
+            p.error("Node required")
+        args.node=Path(args.node).resolve()
+        args.worker_dir=args.worker_dir.resolve()
+        args.runtime_root=[x.resolve() for x in args.runtime_root]
+        if not (args.worker_dir/"node_modules/@earendil-works/pi-coding-agent/package.json").is_file():
+            p.error("Run npm ci --prefix pi-worker --ignore-scripts --no-audit --no-fund")
+        try:
+            auth=pi.remote.read_auth(args.auth_file)
+        except AgentError as exc:
+            p.error(str(exc))
+    elif args.confirm_remote_public_datasheet or args.auth_file or args.runtime_root:
+        p.error("Pi OAuth options require --provider codex")
+    elif args.provider=="ollama":
         if not args.digest or not args.version or not args.confirm_cloud_disabled or args.allow_paid_public_benchmark:
             p.error("Local execution requires digest/version and cloud-disabled confirmation")
     else:
@@ -82,6 +111,12 @@ def main():
         "transport":transport,"thinking":args.think,"steps":args.steps,"context":args.context,
         "output_tokens":args.output_tokens,"seconds":args.seconds,"turn_seconds":args.turn_seconds,
         "system":unified.SYSTEM,"benchmark":"unified_v1"}
+    if args.provider=="codex":
+        config.update(pi_version=pi.PI_VERSION,reasoning=args.reasoning,
+            remote_identity="provider_model_alias_not_revision_pinned",
+            pi_hashes={f.name:v1.digest(f.read_bytes()) for f in
+                (Path(pi.__file__),Path(pi.remote.__file__),args.worker_dir/"worker.mjs",
+                 args.worker_dir/"package-lock.json")})
     run_id=v1.digest(v1.stable(config))
     run=args.work.resolve()/run_id
     run.mkdir(parents=True,exist_ok=True)
@@ -95,6 +130,8 @@ def main():
         verify_local(profile,"http://127.0.0.1:11434",time.time()+30)
         backend=conversation.LocalConversation(OllamaBackend(profile,cloud_disabled=True,
             diagnostic=diagnostics.append))
+    elif args.provider=="codex":
+        backend=None
     else:
         backend=conversation.CloudConversation(args.provider,args.model,allow_paid=True)
     v1.write_json(run/"config.json",config)
@@ -149,6 +186,13 @@ def main():
                     for k in ("input_tokens","output_tokens","tool_calls")}
                 row["usage_unreported_turns"]=sum(not e.get("usage") or
                     any(e["usage"].get(k) is None for k in ("input_tokens","output_tokens")) for e in trace)
+                if args.provider=="codex":
+                    meter=row.get("pi_metering") or {}
+                    row["total_reported_usage"]={
+                        "input_tokens":meter.get("input_tokens"),
+                        "output_tokens":meter.get("output_tokens"),
+                        "tool_calls":len(trace)}
+                    row["usage_unreported_turns"]=0 if meter.get("complete") is True else None
                 v1.write_json(attempt/"status.json",row)
                 if event:
                     calls=[c["name"] for c in event.get("calls",[])]
@@ -158,15 +202,24 @@ def main():
             print(f"{bid}: start",flush=True)
             checkpoint()
             try:
-                stop=asyncio.run(unified.run(backend,session,task,transport=transport,
-                    context=args.context,output=args.output_tokens,steps=args.steps,
-                    deadline=start+args.seconds,thinking=args.think=="on",trace=trace,
-                    on_event=checkpoint,turn_seconds=args.turn_seconds))
+                if args.provider=="codex":
+                    stop,meter,proxy=asyncio.run(pi.run(args,session,task,auth,trace,checkpoint,diagnostics))
+                    row["pi_metering"]=meter
+                    row["proxy"]=proxy
+                else:
+                    stop=asyncio.run(unified.run(backend,session,task,transport=transport,
+                        context=args.context,output=args.output_tokens,steps=args.steps,
+                        deadline=start+args.seconds,thinking=args.think=="on",trace=trace,
+                        on_event=checkpoint,turn_seconds=args.turn_seconds))
                 row["navigation_stop"]=stop
                 # A finished negative-control session can deliberately abstain.
                 row["status"]="structurally_valid" if session.submissions or session.finished else "failed"
                 if row["status"]=="failed":
                     row["failure_code"]=stop
+            except AgentError as exc:
+                row["navigation_stop"]=str(exc)
+                row["failure_code"]=str(exc)
+                row["status"]="failed"
             except KeyboardInterrupt:
                 row["status"]="interrupted"
                 checkpoint()

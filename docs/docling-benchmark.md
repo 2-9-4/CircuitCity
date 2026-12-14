@@ -316,3 +316,29 @@ uses provider defaults; --think on is local-only. API integration tests
 use mock HTTP, not credentials or a live API. No qualification claims
 are made by structural evidence validation; independent semantic scoring,
 table completeness and broader document coverage still need evaluation.
+
+
+### Account-authenticated GPT-6 Luna via Pi (no API key)
+
+Reuse the private OAuth auth.json from the earlier Pi OpenAI Codex
+login, e.g. "$PI_AUTH/auth.json". If it is expired, log in again using
+the existing Pi setup. No API-key fallback or direct metered API call.
+
+    python -m benchmarks.run_document_eval_unified \
+      --provider codex --model gpt-6-luna \
+      --auth-file "$PI_AUTH/auth.json" \
+      --confirm-remote-public-datasheet \
+      --cache "$CACHE/parsed" --work "$CACHE/runs/unified-v1" \
+      --batch-id identity-2 --batch-id power-1 \
+      --reasoning low --steps 30
+
+Pi owns the native tool conversation; its custom tools dispatch to the
+same UnifiedSession and evidence validator on the host. The worker is
+isolated using the existing bubblewrap and allowlisted HTTPS proxy;
+the OAuth entry is staged privately and removed after the attempt.
+Only the pinned public fixture is allowed. Usage is account usage;
+model alias and entitlement are not independently guaranteed. The
+request and wall limits remain; no aggregate token target is applied
+in this lane. Pi's own incomplete generation handling remains distinct
+from the Python conversation loop. The existing older Pi benchmark
+and API-key backends remain available but are not invoked by this command.
