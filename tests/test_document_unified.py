@@ -123,3 +123,23 @@ def test_cloud_native_transport_mock(provider):
         {"finish":a.TOOLS["finish"]},{},transport="native",context=8192,output=512,thinking=False))
     assert response["calls"][0]["arguments"]=={"reason":"done"}
     assert response["usage"]["input_tokens"]==100
+
+
+def test_inline_native_schema(session):
+    defs=c.tool_defs(session.registry)
+    submit=next(x for x in defs if x["name"]=="submit_x")
+    assert "$ref" not in __import__("json").dumps(submit)
+    assert "body_width_mm" in submit["parameters"]["properties"]
+
+
+def test_wrapped_paragraph_and_table_row_citations():
+    pages=[["Chapter 1. Overview","The controller implements 12 independent",
+            "channels.","","Name     Description","GPIO     Digital interface"]]
+    index=a.Index(pages,[""])
+    try:
+        s=u.UnifiedSession(index,QUESTIONS,CONTRACT,SOURCE)
+        blocks=s.execute("read_page",{"page":1})["evidence_blocks"]
+        assert any(b["source"]=="p1l2-p1l3" and "channels." in b["text"] for b in blocks)
+        assert any(b["id"].startswith("r") and b["source"]=="p1l6" for b in blocks)
+    finally:
+        index.close()

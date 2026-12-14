@@ -147,7 +147,7 @@ class UnifiedSession:
                 if old_result["status"]=="proposed":
                     if new_result["status"]!="proposed":
                         continue
-                    if old["value"]!=candidate["value"] and not revise:
+                    if (old["value"]!=candidate["value"] or old["conditions"]!=candidate["conditions"]) and not revise:
                         conflicts.append({"member":n,"reason":"EXPLICIT_REVISION_REQUIRED"})
                         continue
                 self.raw[fid][n]=candidate
@@ -157,13 +157,21 @@ class UnifiedSession:
                 old_rows={rules.row_key(row,rule):row for row in (old or [])}
                 accepted_old={rules.row_key(row,rule):row for row in (old_result.get("value") or [])}
                 accepted_new={rules.row_key(row,rule):row for row in (new_result.get("value") or [])}
-                for row in candidate:
+                seen_keys=set()
+                for row in candidate[:32]:
                     key=rules.row_key(row,rule)
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+                    if key not in old_rows and len(old_rows)>=32:
+                        conflicts.append({"member":n,"row_key":key,"reason":"TABLE_ROW_LIMIT"})
+                        continue
                     if key in accepted_old:
                         if key not in accepted_new:
                             continue
                         prior=old_rows[key]
-                        if any(prior[c] is not None and prior[c]!=row[c] for c in rule["rows"]) and not revise:
+                        if (any(prior[c] is not None and prior[c]!=row[c] for c in rule["rows"])
+                                or prior["conditions"]!=row["conditions"]) and not revise:
                             conflicts.append({"member":n,"row_key":key,"reason":"EXPLICIT_REVISION_REQUIRED"})
                             continue
                     old_rows[key]=row
@@ -210,6 +218,7 @@ async def run(backend, session, task, *, transport, context, output, steps,
     seen=set()
     stagnant=0
     retry_off=False
+    incomplete_retry=False
     for i in range(steps):
         remaining=min(turn_seconds,deadline-time.monotonic())
         if remaining<=0:
@@ -235,12 +244,18 @@ async def run(backend, session, task, *, transport, context, output, steps,
         if not response["complete"]:
             event["error"]="INCOMPLETE_GENERATION"
             if on_event: on_event(event)
-            if event["thinking"] and not retry_off:
-                # Retry from the unchanged last successful conversation.
-                # Keep thinking disabled for subsequent turns in this session.
-                retry_off=True
+            if not incomplete_retry:
+                # Never append a partial assistant response or execute a partial call.
+                # Recover once per interruption; the request limit still applies.
+                incomplete_retry=True
+                if event["thinking"]:
+                    retry_off=True
+                else:
+                    history.append({"role":"user","content":
+                        "The previous generation was incomplete. Resume from the last completed tool result; return one valid next tool call."})
                 continue
             return "INCOMPLETE_GENERATION"
+        incomplete_retry=False
         u=response["usage"]
         if (u["input_tokens"] is not None and u["input_tokens"]+output>context
                 or u["output_tokens"] is not None and u["output_tokens"]>output):
@@ -265,7 +280,8 @@ async def run(backend, session, task, *, transport, context, output, steps,
             continue
         event["calls"]=calls
         event["usage"]["tool_calls"]=len(calls)
-        history.append({"role":"assistant","calls":calls})
+        history.append({"role":"assistant","calls":calls,
+                        "content":response.get("content","") if transport=="native" else ""})
         event["results"]=[]
         progress=False
         for call in calls:

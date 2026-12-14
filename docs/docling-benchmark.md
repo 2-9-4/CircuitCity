@@ -275,8 +275,8 @@ rejections in the same conversation. Read tools expose paragraph and
 physical-row evidence IDs, resolved only to previously read source lines.
 Explicit corrections are required to change an already accepted value.
 No answer-specific deterministic extraction is added. Thinking defaults
-off; an incomplete thinking generation retries once from the unchanged
-history with thinking disabled. Failed generation usage is retained when
+off; an incomplete generation retries once from the last successful
+history (with thinking disabled if it was enabled). Failed generation usage is retained when
 reported. Status checkpoints preserve partial answers and action traces;
 completed batches resume, interrupted batches start a new attempt.
 

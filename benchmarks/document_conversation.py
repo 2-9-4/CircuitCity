@@ -16,9 +16,27 @@ from circuitcity.providers.base import BackendError
 from circuitcity.providers.ollama import OllamaBackend
 
 
+def inline_schema(schema):
+    """Inline Pydantic local refs for native tool implementations."""
+    definitions = schema.get("$defs", {})
+    def expand(obj):
+        if isinstance(obj, list):
+            return [expand(x) for x in obj]
+        if not isinstance(obj, dict):
+            return obj
+        if "$ref" in obj:
+            ref = obj["$ref"]
+            if not ref.startswith("#/$defs/"):
+                raise ValueError("UNSUPPORTED_SCHEMA_REFERENCE")
+            return {**expand(definitions[ref.split("/")[-1]]),
+                    **{k:expand(v) for k,v in obj.items() if k!="$ref"}}
+        return {k:expand(v) for k,v in obj.items() if k!="$defs"}
+    return expand(schema)
+
+
 def tool_defs(registry):
     return [{"name": name, "description": desc,
-             "parameters": model.model_json_schema()}
+             "parameters": inline_schema(model.model_json_schema())}
             for name, (model, desc) in registry.items()]
 
 
@@ -48,9 +66,12 @@ def messages_for(history, system, transport, provider, registry):
         elif role == "assistant":
             calls = entry["calls"]
             if provider == "anthropic":
-                messages.append({"role": "assistant", "content": [
-                    {"type": "tool_use", "id": c["id"], "name": c["name"],
-                     "input": c["arguments"]} for c in calls]})
+                blocks = ([{"type":"text","text":entry["content"]}]
+                          if entry.get("content") else [])
+                blocks.extend({"type": "tool_use", "id": c["id"], "name": c["name"],
+                     "input": c["arguments"] if isinstance(c["arguments"],dict) else {}}
+                     for c in calls)
+                messages.append({"role": "assistant", "content": blocks})
             else:
                 wire = []
                 for c in calls:
@@ -60,7 +81,7 @@ def messages_for(history, system, transport, provider, registry):
                     if provider == "openai":
                         item["id"] = c["id"]
                     wire.append(item)
-                messages.append({"role": "assistant", "content": "", "tool_calls": wire})
+                messages.append({"role": "assistant", "content": entry.get("content",""), "tool_calls": wire})
         elif role == "tool":
             result = agent.dump(entry["result"])
             if provider == "anthropic":
@@ -85,12 +106,16 @@ def usage(i, o, calls=0, **extra):
 def parse_calls(items, *, provider):
     calls = []
     for i, item in enumerate(items):
+        if not isinstance(item,dict):
+            raise BackendError("INVALID_TOOL_CALL")
         if provider == "anthropic":
             if item.get("type") != "tool_use":
                 continue
             name, args = item.get("name"), item.get("input")
         else:
             f = item.get("function", {})
+            if not isinstance(f,dict):
+                raise BackendError("INVALID_TOOL_CALL")
             name, args = f.get("name"), f.get("arguments")
         if isinstance(args, str):
             try:
@@ -196,6 +221,7 @@ class CloudConversation:
             counts = usage(u.get("prompt_tokens"),u.get("completion_tokens"),
                            cached_input_tokens=(u.get("prompt_tokens_details") or {}).get("cached_tokens"))
             complete = reason in ("tool_calls","stop")
+            content = msg.get("content") or ""
         else:
             reason = data.get("stop_reason")
             calls = parse_calls(data.get("content") or [],provider=provider)
@@ -205,5 +231,7 @@ class CloudConversation:
                            cached_input_tokens=u.get("cache_read_input_tokens"),
                            cache_creation_input_tokens=u.get("cache_creation_input_tokens"))
             complete = reason in ("tool_use","end_turn")
+            content = "\n".join(x.get("text","") for x in data.get("content",[])
+                                if x.get("type")=="text")
         return {"complete":complete,"reason":reason,"calls":calls if complete else [],
-                "content":"","usage":counts,"resolved_model":data.get("model")}
+                "content":content,"usage":counts,"resolved_model":data.get("model")}
