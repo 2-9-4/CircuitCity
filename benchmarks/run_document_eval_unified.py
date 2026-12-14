@@ -16,6 +16,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from benchmarks import document_agent as agent
 from benchmarks import api_cost
 from benchmarks import document_unified as unified
+from benchmarks import document_tasks as scheduling
 from benchmarks import document_conversation as conversation
 from benchmarks import document_pi_unified as pi
 from circuitcity.agents.process import AgentError
@@ -55,7 +56,9 @@ def main():
     p.add_argument("--output-tokens",type=int,default=8192)
     p.add_argument("--seconds",type=int,default=900)
     p.add_argument("--turn-seconds",type=int,default=180)
-    p.add_argument("--batch-id",action="append",default=[])
+    p.add_argument("--batch-id",action="append",default=[],help="Original batch ID or expanded task ID")
+    p.add_argument("--granularity",choices=("batch","field","member"),default="batch")
+    p.add_argument("--repair-from",type=Path,help="In member mode, select only outstanding members in a previous report")
     p.add_argument("--retry-failed",action="store_true")
     p.add_argument("--api-rates",help="JSON rates in USD per million tokens: input, cached_input, output, cache_write")
     args=p.parse_args()
@@ -106,17 +109,33 @@ def main():
     pages=[x.splitlines() for x in extract_pdf_text(raw)]
     if len(pages)!=len(markdown):
         p.error("Poppler and Docling page count mismatch")
-    jobs=list(v1.batches(fixture,3))
-    if set(args.batch_id)-{bid for bid,_ in jobs}:
-        p.error("Unknown batch ID")
+    original=list(v1.batches(fixture,3))
+    tasks=scheduling.plan(original,contract,args.granularity)
+    if set(args.batch_id)-({t.id for t in tasks}|{t.parent for t in tasks}):
+        p.error("Unknown batch or task ID")
+    selected=[t for t in tasks if not args.batch_id or t.id in args.batch_id or t.parent in args.batch_id]
+    if args.repair_from:
+        if args.granularity!="member":
+            p.error("--repair-from requires --granularity member")
+        try:
+            targets=scheduling.repair_targets(json.loads(args.repair_from.read_text()),
+                {m for t in tasks for m in t.members})
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            p.error("Invalid repair report: "+str(exc))
+        selected=[t for t in selected if t.members & targets]
+    if not selected:
+        p.error("No selected research tasks")
+    jobs=[(t.id,t.questions) for t in tasks]
+    by_id={t.id:t for t in tasks}
+    selected_ids={t.id for t in selected}
     config={"fixture":fixture,"contract":contract,"cache":manifest,
         "page_text_sha256":v1.digest(v1.stable(pages)),
         "script_hashes":{Path(m.__file__).name:v1.digest(Path(m.__file__).read_bytes())
-            for m in (v1,v2,baseline,agent,unified,conversation,rules,nav,agent.retrieval,sys.modules[__name__])},
+            for m in (v1,v2,baseline,agent,unified,conversation,rules,nav,scheduling,agent.retrieval,sys.modules[__name__])},
         "provider":args.provider,"model":args.model,"digest":args.digest,"version":args.version,
         "transport":transport,"thinking":args.think,"steps":args.steps,"context":args.context,
         "output_tokens":args.output_tokens,"seconds":args.seconds,"turn_seconds":args.turn_seconds,
-        "system":unified.SYSTEM,"benchmark":"unified_v1"}
+        "system":unified.SYSTEM,"benchmark":"unified_v1","granularity":args.granularity}
     if args.provider=="codex":
         config.update(pi_version=pi.PI_VERSION,reasoning=args.reasoning,
             remote_identity="provider_model_alias_not_revision_pinned",
@@ -151,36 +170,42 @@ def main():
             cost={"api_rate_card":rates,"api_cost_estimate":api_cost.summarize(rows,rates)}
             for row in rows:
                 row["api_cost_estimate"]=api_cost.estimate(row,rates)
-        members=Counter(m["status"] for row in rows for a in row["answers"] for m in a["members"].values())
-        fields=Counter(a["status"] for row in rows for a in row["answers"])
+        combined=scheduling.aggregate(rows)
+        members=Counter(m["status"] for a in combined for m in a["members"].values())
+        fields=Counter(a["status"] for a in combined)
         v1.write_json(report,{"schema_version":1,"benchmark":"docling_unified",
             "run_id":run_id,"status":"development_unscored","qualification":False,
             "provider":args.provider,"model":args.model,"transport":transport,
             "full_document_pages":len(pages),"expected_batches":len(jobs),
-            "expected_fields":sum(len(qs) for _,qs in jobs),
+            "granularity":args.granularity,"selected_task_ids":sorted(selected_ids),
+            "selected_tasks_complete":selected_ids.issubset({r["batch_id"] for r in rows}),
+            "aggregated_answers":combined,
+            "expected_fields":len({q["field_id"] for _,qs in jobs for q in qs}),
             "expected_members":sum(len(f["members"]) for f in contract["fields"].values()),
             "attempted_batches":len(rows),"structurally_valid_batches":sum(
                 row["status"]=="structurally_valid" for row in rows),
             "complete":len(rows)==len(jobs),"field_status_counts":dict(fields),
             "member_status_counts":dict(members),"batches":rows,**cost})
 
+    print(f"Selected {len(selected)} of {len(tasks)} research tasks ({args.granularity})",flush=True)
     print("Report:",report,flush=True)
     save()
     with closing(agent.Index(pages,markdown)) as index:
         for bid,questions in jobs:
-            if bid in done or (args.batch_id and bid not in args.batch_id):
+            if bid in done or bid not in selected_ids:
                 continue
             attempt=run/"attempts"/bid
             if attempt.exists():
                 attempt=attempt.with_name(f"{bid}-retry-{uuid4().hex[:8]}")
             attempt.mkdir(parents=True,exist_ok=False)
-            session=unified.UnifiedSession(index,questions,contract,source)
+            scope=by_id[bid]
+            session=unified.UnifiedSession(index,questions,scope.contract,source)
             task={"part":source["mpn"],"questions":questions,
-                  "requested_members":{q["field_id"]:contract["fields"][q["field_id"]]["members"] for q in questions}}
+                  "requested_members":{q["field_id"]:scope.contract["fields"][q["field_id"]]["members"] for q in questions}}
             trace=[]
             diagnostics.clear()
             start=time.monotonic()
-            row={"batch_id":bid,"field_ids":[q["field_id"] for q in questions],
+            row={"batch_id":bid,"parent_batch_id":scope.parent,"field_ids":[q["field_id"] for q in questions],
                  "attempt_directory":str(attempt.relative_to(run)),
                  "status":"running","answers":session.answers,"navigation":trace}
 

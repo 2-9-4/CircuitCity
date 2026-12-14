@@ -475,3 +475,24 @@ exceptions. Complete submissions finish immediately. The same host tool
 rule applies to native, structured, and Pi Codex lanes. Existing request
 and wall-time limits remain in force. The trace records the deferred
 finish as PENDING_MEMBER_REVIEW; it does not count as a completed session.
+
+
+### Deterministic research task partition
+
+The unified runner supports --granularity batch (original benchmark),
+field (one field per fresh session), and member (one contract member per
+fresh session; table members remain intact). Original batch IDs select
+all matching child tasks, or select a child by its full ID, e.g.
+clock_reset-1--crystal.designed_minimum_mhz. The document and validation
+contract remain unchanged; the scoped tools expose only assigned members.
+Each task checkpoints independently. Reports include an aggregated field
+view that reapplies discovered supply-domain coverage across task results.
+The selected_tasks_complete flag measures attempted coverage, not correctness.
+
+With --granularity member --repair-from PATH, select only non-proposed
+members from a prior unified report, intersected with explicit batch
+selection. Prior answer text, values and citations are not imported into
+the session. This is a fresh repair experiment; it does not silently merge
+or overwrite previous accepted answers. Compare the repair report separately.
+Each task uses the existing request and wall-time limits. Paid providers
+still require explicit opt-in and explicit batch/task selection.
