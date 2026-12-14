@@ -12,7 +12,7 @@ import sqlite3
 import time
 from typing import Literal, Union
 
-from pydantic import Field, ValidationError, create_model
+from pydantic import Field, create_model
 
 from benchmarks import document_navigation as nav
 from benchmarks import document_docling_retrieval as retrieval
@@ -83,9 +83,13 @@ def toc_line(text):
 
 class Index:
     def __init__(self, pages, markdown):
-        self.doc = nav.Document(pages)
+        # Keep physical coordinates; exclude TOC leaders when building the
+        # body hierarchy. Restore every original line for read/citation tools.
+        body = [[("" if toc_line(line) else line) for line in p] for p in pages]
+        self.doc = nav.Document(body)
+        self.doc.pages = tuple(tuple(p) for p in pages)
         self.db = sqlite3.connect(":memory:")
-        self.passages = retrieval.build_index(self.db,markdown,pages)
+        self.passages = retrieval.build_index(self.db,markdown,body)
 
     def close(self):
         self.db.close()
@@ -205,12 +209,14 @@ class Session:
 def dump(obj):
     return json.dumps(obj,ensure_ascii=False,separators=(",",":"))
 
-async def navigate(backend,session,task,*,context,output,steps,deadline,trace):
+async def navigate(backend,session,task,*,context,output,steps,deadline,trace,on_step=None):
     """Portable structured tool-call loop, full accumulated observations.
     Backend is the existing ModelBackend protocol, so no Ollama dependency here.
     Every response is retained; no cumulative token target or novelty penalty.
     """
-    initial={"task":task,"tools":{name:desc for name,(_,desc) in TOOLS.items()},
+    initial={"task":task,"tools":{name:{"description":desc,"arguments_schema":model.model_json_schema()}
+                                  for name,(model,desc) in TOOLS.items()},
+             "action_format":{"action":{"tool":"tool name","arguments":"object"}},
              "contents":session.doc.children(None)}
     history=[]
     stop="STEP_LIMIT"
@@ -233,12 +239,14 @@ async def navigate(backend,session,task,*,context,output,steps,deadline,trace):
         i,o=reply.usage.input_tokens,reply.usage.output_tokens
         if i is None or o is None or i>context-output or o>output:
             stop="MISSING_OR_OVER_CONTEXT_USAGE"
+            if on_step: on_step(record)
             break
         try:
             action=v2.parse_response(reply.content,Action).action
         except ValueError:
             record["error"]="INVALID_ACTION"
             history.append({"error":"Invalid action. Choose exactly one tool and its matching arguments."})
+            if on_step: on_step(record)
             continue
         call=action.model_dump(mode="json")
         record["action"]=call
@@ -248,6 +256,7 @@ async def navigate(backend,session,task,*,context,output,steps,deadline,trace):
             result={"error":str(exc)}
         record["result"]=result
         history.append({"action":call,"result":result})
+        if on_step: on_step(record)
         if session.finished:
             stop="MODEL_FINISHED"
             break

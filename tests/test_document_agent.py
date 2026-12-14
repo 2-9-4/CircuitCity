@@ -52,3 +52,16 @@ def test_normalize_only_empty_conditions():
     result=a.normalized_response(raw,model).model_dump(mode="json")
     assert result["x"]["value"]["conditions"]==["at 3 V"]
     assert result["x"]["value"]["evidence"]==["p1l2"]
+
+
+def test_toc_word_joiner_does_not_shadow_body_section():
+    pages=[["Chapter 1. Contents","2.1. Voltage limits . . . . . \u20601"],
+           ["Chapter 2. Specifications","2.1. Voltage limits","Supply voltage 3.3 V"]]
+    index=a.Index(pages,["",""])
+    try:
+        session=a.Session(index)
+        result=session.execute("follow_reference",a.Reference(kind="section",number="2.1"))
+        assert result["section"]["first_page"]==2
+        assert session.execute("read_page",a.ReadPage(page=1))["text"].find("Voltage limits")!=-1
+    finally:
+        index.close()

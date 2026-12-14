@@ -231,3 +231,10 @@ Empty qualifier strings are normalized after strict schema parsing;
 original parsed proposals are retained. Existing V3 evidence rules and
 V4 placeholder rejection apply. Semantic correctness and coverage still
 require independent evaluation; no promotion follows from this experiment.
+
+Every navigation step prints the chosen action and writes the trace to
+the attempt directory. The final extraction also receives deduplicated
+layout hints for actually read rows. The section tree ignores TOC dot
+leaders (including the Unicode word joiner in printed page numbers).
+Reports include combined reported navigation and extraction token counts;
+these are instrumentation, not a cumulative optimization target.

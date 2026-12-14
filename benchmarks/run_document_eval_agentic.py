@@ -8,7 +8,6 @@ from collections import Counter
 from contextlib import closing
 import json
 from pathlib import Path
-import sqlite3
 import sys
 import time
 from uuid import NAMESPACE_URL, uuid5
@@ -133,9 +132,16 @@ def main():
             try:
                 # Reserve time for final extraction, not a token quota.
                 nav_deadline=deadline-min(120,args.seconds/4)
+                def on_step(record):
+                    action=record.get("action",{})
+                    result=record.get("result",{})
+                    print(f"  {bid} step {record['step']}: "
+                          f"{action.get('tool','invalid')} {action.get('arguments',{})} "
+                          f"{result.get('error',record.get('error',''))}",flush=True)
+                    v1.write_json(attempt/"navigation.json",row["navigation"])
                 row["navigation_stop"]=asyncio.run(agent.navigate(
                     backend,session,task,context=args.context,output=args.output_tokens,
-                    steps=args.steps,deadline=nav_deadline,trace=row["navigation"]))
+                    steps=args.steps,deadline=nav_deadline,trace=row["navigation"],on_step=on_step))
                 spans=session.spans()
                 row["supplied_spans"]=[{"page":s.page,"first_line":s.first,"last_line":s.last} for s in spans]
                 if not spans:
@@ -144,7 +150,13 @@ def main():
                 (attempt/"evidence.txt").write_text(evidence)
                 row["evidence_sha256"]=v1.digest(evidence.encode())
                 model=v2.response_model(questions,contract)
+                hints={}
+                for event in row["navigation"]:
+                    for hint in event.get("result",{}).get("layout_hints",[]):
+                        hints[agent.dump(hint)]=hint
                 user=agent.dump(task)+"\n\nSOURCE SPANS\n"+evidence
+                if hints:
+                    user+="\n\nOPTIONAL LAYOUT HINTS (not independently citable)\n"+agent.dump(list(hints.values()))
                 async def extract():
                     return await asyncio.wait_for(backend.chat(ChatRequest(
                         system=SYSTEM,user=user,schema=v4.final_schema(model),
@@ -170,6 +182,12 @@ def main():
                 row["failure_code"]=str(exc) if type(exc) is ValueError else "INVALID_RESPONSE_SCHEMA"
             finally:
                 v1.write_json(attempt/"navigation.json",row["navigation"])
+            all_usage=[e["usage"] for e in row["navigation"] if e.get("usage") is not None]
+            if row["usage"] is not None:
+                all_usage.append(row["usage"])
+            row["total_reported_usage"]={key:sum(u[key] for u in all_usage)
+                if all(type(u.get(key)) is int for u in all_usage) and all_usage else None
+                for key in ("input_tokens","output_tokens")}
             row["elapsed_ms"] = round((time.monotonic()-start)*1000)
             row["diagnostics"] = list(diagnostics)
             rows.append(row)
