@@ -496,3 +496,17 @@ the session. This is a fresh repair experiment; it does not silently merge
 or overwrite previous accepted answers. Compare the repair report separately.
 Each task uses the existing request and wall-time limits. Paid providers
 still require explicit opt-in and explicit batch/task selection.
+
+
+### Range-role regression
+
+A field-mode Luna run proposed the reference-design crystal frequency as
+both endpoints of the oscillator design range. The validator now requires
+explicit role-specific crystal range prose and checks the selected endpoint
+within the same cited clause. This is a conservative fixture-domain guard,
+not a general semantic verifier; alternative valid phrasing may require
+additional coverage. Dedicated flash IO count terminology is recognized
+when the number directly modifies that IO description. The research prompt
+asks the agent to distinguish supported/design/example frequencies and
+consult explicit count summaries. No answer values or source locators are
+provided by the prompt or the guard.

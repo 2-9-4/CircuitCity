@@ -96,6 +96,13 @@ def count_supported(value, text, name):
     if not numeric(value) or value<0 or value!=int(value):
         return False
     text=norm(text)
+    if name=="qspi_gpio_count":
+        # Dedicated flash IO may be named by function rather than bank name.
+        # The count must modify those IOs, not an unrelated numeral nearby.
+        for m in re.finditer(r"\b(\d+|"+ "|".join(COUNT_WORDS)+r")\s+dedicated\s+(?:i/?o|pins?)s?\s+for\s+(?:q?spi|serial)\s+flash\b",text):
+            n=int(m[1]) if m[1].isdigit() else COUNT_WORDS[m[1]]
+            if n==value:
+                return True
     label=COUNT_LABELS.get(name)
     if label and not re.search(label,text):
         return False
@@ -129,6 +136,30 @@ def quantities(text, expected):
         f=factor(m[3],expected)
         yield Decimal(m[1])*f
         yield Decimal(m[2])*f
+
+
+def crystal_range_bound(quote, member, target):
+    """Conservative bound/role guard; a design example is not a design range.
+
+    Match both endpoints in the same oscillator-range clause, with explicit
+    support/design wording. No expected frequencies or page IDs are used.
+    """
+    role,side,_=member.split("_")
+    n=r"(\d+(?:\.\d+)?)"
+    unit=UNIT_PATTERNS["mhz"]
+    role_pattern=(r"\bsupports?\s+" if role=="supported" else
+                  r"\bdesigned\s+for\s+(?:external\s+)?crystals?\s+")
+    pattern=(role_pattern+r"(?:between\s+|from\s+)?"+n+r"\s*("+unit+r")?\s*"
+             r"(?:and|to|-)\s*"+n+r"\s*("+unit+r")\b")
+    text=norm(quote)
+    for m in re.finditer(pattern,text):
+        if role=="supported" and not re.match(r"\s*(?:external\s+)?crystals?\b",text[m.end():]):
+            continue
+        lo=Decimal(m[1])*factor(m[2] or m[4],"mhz")
+        hi=Decimal(m[3])*factor(m[4],"mhz")
+        if lo<=hi and target==(lo if side=="minimum" else hi):
+            return True
+    return False
 
 
 def columns(line):
@@ -317,6 +348,12 @@ def evidence_cell(cell, columns_spec, field, member, spans,pages,source):
                     raise ValueError("GENERIC_IP_CAPACITY")
             continue
         target=Decimal(str(val))
+        if field=="crystal" and actual_name in (
+            "supported_minimum_mhz","supported_maximum_mhz",
+            "designed_minimum_mhz","designed_maximum_mhz"):
+            if not any(crystal_range_bound(ref["quote"],actual_name,target) for ref in refs):
+                raise ValueError("CRYSTAL_RANGE_ROLE_OR_BOUND_NOT_SUPPORTED")
+            continue
         bound=next((k for k in ("min","max","nom") if actual_name.startswith(
             {"min":"minimum_","max":"maximum_","nom":"nominal_"}[k])),None)
         if field in ("operating_supply","absolute_supply"):

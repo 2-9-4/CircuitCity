@@ -185,3 +185,35 @@ def test_usb_same_role_multiple_rates():
     contract=json.loads(v2.CONTRACT.read_text())
     rule=contract["fields"]["usb"]["members"]["signalling_rates"]
     assert r.row_key({"mode":"Host","rate_mbps":12},rule)!=r.row_key({"mode":"Host","rate_mbps":1.5},rule)
+
+
+def test_crystal_range_requires_role_and_endpoint():
+    pages=[["The RP2040 supports 1 MHz to",
+            "15 MHz crystals and the Hardware design with RP2040 uses a 12 MHz crystal.",
+            "The crystal oscillator on RP2040 is designed for crystals between 5 and 15 MHz,",
+            "so typically REFDIV should be 1."]]
+    spans=[v2.render_span(1,1,4,pages)]
+    src={"document_id":"test","sha256":"a"*64}
+    def validate(member,value,ids):
+        return r.evidence_cell({"value":value,"conditions":[],"evidence":ids},
+            {"value":"number"},"crystal",member,spans,pages,src)
+    assert validate("supported_minimum_mhz",1,["p1l1-p1l2"])
+    assert validate("supported_maximum_mhz",15,["p1l1-p1l2"])
+    assert validate("designed_minimum_mhz",5,["p1l3"])
+    assert validate("designed_maximum_mhz",15,["p1l3"])
+    for member,value,ids in [
+        ("designed_minimum_mhz",12,["p1l1-p1l2"]),
+        ("designed_maximum_mhz",12,["p1l1-p1l2"]),
+        ("designed_maximum_mhz",15,["p1l1-p1l2"]),
+        ("designed_minimum_mhz",15,["p1l3"]),
+        ("supported_minimum_mhz",5,["p1l3"]),
+        ("supported_maximum_mhz",12,["p1l1-p1l2"]),
+    ]:
+        with pytest.raises(ValueError,match="CRYSTAL_RANGE_ROLE_OR_BOUND_NOT_SUPPORTED"):
+            validate(member,value,ids)
+
+
+def test_dedicated_flash_io_count_alias():
+    assert r.count_supported(6,"6 dedicated IO for SPI Flash (supporting XIP)","qspi_gpio_count")
+    assert r.count_supported(8,"Eight dedicated I/O for QSPI flash","qspi_gpio_count")
+    assert not r.count_supported(6,"6 SRAM banks and dedicated IO for SPI Flash","qspi_gpio_count")

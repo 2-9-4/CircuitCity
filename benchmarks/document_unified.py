@@ -35,6 +35,12 @@ check another source passage that explicitly states the count or unit; do not
 repeat a rejected citation unchanged. Use [] for no qualifiers. Distinguish operating from
 absolute ratings, nominal from guaranteed limits, body from land pattern,
 example from requirement, and implemented device capacity from generic IP.
+For crystal frequency limits, distinguish the explicitly supported range, the
+explicit oscillator design range, and the selected reference-design frequency.
+Search for each range separately if necessary; a selected frequency is not a
+range endpoint. For count questions, look for explicit counts in feature
+summaries as well as detailed sections; dedicated flash IO may be named by
+function instead of QSPI bank. Do not substitute pin indices for counts.
 Do not guess or force answers to undocumented questions. Use null for unknown
 members (or omit them). Before finishing, review every pending member and
 submit any supported answer already present in your observations. An incomplete
