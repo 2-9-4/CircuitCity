@@ -141,3 +141,22 @@ def test_split_supply_specifications_caption():
     pages[0][3]="Unclassified measurements"
     with pytest.raises(ValueError,match="SUPPLY_BOUND_COLUMN_NOT_SUPPORTED"):
         r.evidence_cell(row,spec,"operating_supply","ranges",spans,pages,src)
+
+
+def test_operating_nominal_from_typical_column():
+    pages=[["Power supply specifications",
+            "Table 1. Power Supply Specifications",
+            "Domain         Min       Typ       Max       Unit",
+            "CORE           1.05      1.1       1.16      V",
+            "IO             1.62      1.8 / 3.3 3.63      V"]]
+    spans=[v2.render_span(1,1,5,pages)]
+    spec={"domain":"text","minimum_v":"number?","maximum_v":"number?","nominal_v":"number?"}
+    src={"document_id":"test","sha256":"a"*64}
+    row={"domain":"CORE","minimum_v":1.05,"maximum_v":1.16,"nominal_v":1.1,
+         "conditions":[],"evidence":["p1l4"]}
+    assert r.evidence_cell(row,spec,"operating_supply","ranges",spans,pages,src)
+    with pytest.raises(ValueError,match="NOMINAL_VALUE_CONTEXT_REQUIRED"):
+        r.evidence_cell({**row,"nominal_v":1.16},spec,"operating_supply","ranges",spans,pages,src)
+    with pytest.raises(ValueError,match="NOMINAL_VALUE_CONTEXT_REQUIRED"):
+        r.evidence_cell({**row,"nominal_v":3.3,"evidence":["p1l4","p1l5"]},
+                        spec,"operating_supply","ranges",spans,pages,src)

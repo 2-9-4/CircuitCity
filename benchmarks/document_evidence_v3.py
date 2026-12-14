@@ -311,9 +311,16 @@ def evidence_cell(cell, columns_spec, field, member, spans,pages,source):
         if field in ("operating_supply","absolute_supply"):
             # Do not infer limits from a nominal value or regulator setpoint.
             if field=="operating_supply" and bound=="nom":
-                if not any(re.search(r"(?<!\w)"+re.escape(norm(cell["domain"]))+r"(?!\w)",norm(line))
+                domain_pattern=r"(?<!\w)"+re.escape(norm(cell["domain"]))+r"(?!\w)"
+                prose_supported=any(re.search(domain_pattern,norm(line))
                            and re.search(r"\bnominal\b",norm(line))
-                           and target in quantities(line,unit) for line in text.splitlines()):
+                           and target in quantities(line,unit) for line in text.splitlines())
+                table_supported=any(
+                    re.search(domain_pattern,norm(line))
+                    and rating_matches(field,local)
+                    and any(table_values(line,h,unit).get(k)==target for k in ("typ","nom"))
+                    for line,h,local in parsed)
+                if not (prose_supported or table_supported):
                     raise ValueError("NOMINAL_VALUE_CONTEXT_REQUIRED")
                 continue
             if bound in ("min","max"):
