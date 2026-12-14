@@ -438,3 +438,28 @@ parity with vLLM. Account usage and estimated API-equivalent USD costs are
 reported. Public pinned PDF only; no direct API fallback. Explicit local
 or remote confirmation and selected batches are mandatory. Both lanes
 are development-only; the new adapter needs live smoke testing.
+
+
+### DocPilot GGUF / Ollama
+
+The same upstream action-tag harness now supports a local Ollama port,
+using /api/chat with native role history, stop sequences, explicit
+num_ctx and num_predict, and per-message base64 images when supported.
+It pins the installed GGUF digest, daemon version and advertised
+capabilities at startup and checks them before each policy call.
+No JSON schema or native function-calling mode is imposed on the
+DocPilot checkpoint. The daemon must have cloud disabled.
+
+    "$CACHE/docpilot-venv/bin/python" -m benchmarks.run_document_eval_docpilot \
+      --upstream "$CACHE/DocPilot" --work "$CACHE/runs/docpilot-v1" \
+      --provider ollama --model docpilot:4b --confirm-cloud-disabled \
+      --batch-id identity-2 --batch-id power-1 --context 32768
+
+Auto modality uses text+image if Ollama advertises vision; otherwise
+it explicitly records a text-only lane and does not render or attach
+images. Use --modality text for a deliberate text-only ablation, or
+--modality text,image to require vision (fail early if unavailable).
+The installed port's chat template and multimodal projector remain
+operator responsibilities. The report records modality, model digest,
+daemon version, policy token usage and raw returned action text. This
+is not a claim of parity with the upstream unquantized vLLM checkpoint.

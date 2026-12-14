@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pinned upstream DocPilot comparison with local vLLM or Pi Codex OAuth.
+"""Pinned upstream DocPilot comparison with local vLLM, Ollama or Pi Codex OAuth.
 
 Both lanes use the upstream VLLMTagsAgent, original page images and exact
 Poppler lines. No MinerU requirement or claim of published benchmark parity.
@@ -38,7 +38,7 @@ def build_nodes(pages,images,node_type):
         nodes.append(node_type(node_id=f"rp2040::page::{p}",doc_id="rp2040",page=p,
             node_type="paragraph",modality="text",title=f"Physical page {p}",
             text=v2.render_span(p,1,len(lines),pages).text if lines else "",
-            metadata={"page_image_path":str(images/f"page-{p:04d}.jpg")}))
+            metadata={"page_image_path":str(images/f"page-{p:04d}.jpg")} if images else {}))
     return nodes
 
 
@@ -75,9 +75,11 @@ def main():
     p.add_argument("--upstream",type=Path,required=True)
     p.add_argument("--work",type=Path,required=True)
     p.add_argument("--pdf",type=Path,default=v1.ROOT/"pdfs/rp2040-datasheet.pdf")
-    p.add_argument("--provider",choices=("vllm","codex"),default="vllm")
+    p.add_argument("--provider",choices=("vllm","ollama","codex"),default="vllm")
     p.add_argument("--model",default="docpilot-4b")
-    p.add_argument("--port",type=int,default=8088)
+    p.add_argument("--port",type=int)
+    p.add_argument("--modality",choices=("auto","text","text,image"),default="auto",
+                   help="Auto uses vision only when the Ollama model advertises it")
     p.add_argument("--model-revision",help="Local operator-attested checkpoint revision")
     p.add_argument("--confirm-cloud-disabled",action="store_true")
     p.add_argument("--confirm-remote-public-datasheet",action="store_true")
@@ -94,6 +96,8 @@ def main():
     p.add_argument("--output-tokens",type=int,default=8192)
     p.add_argument("--batch-id",action="append",required=True)
     args=p.parse_args()
+    if args.port is None:
+        args.port=11434 if args.provider=="ollama" else 8088
     args.upstream=args.upstream.resolve()
     if args.auth_file:
         args.auth_file=args.auth_file.resolve()
@@ -110,8 +114,27 @@ def main():
             p.error("Explicit public fixture opt-in, Luna and private OAuth required")
         args.node=Path(args.node).resolve()
         auth=policy.remote.read_auth(args.auth_file)
-    elif not args.confirm_cloud_disabled or args.confirm_remote_public_datasheet or args.auth_file or not args.model_revision:
+    elif not args.confirm_cloud_disabled or args.confirm_remote_public_datasheet or args.auth_file or (args.provider=="vllm" and not args.model_revision):
         p.error("Local model revision and cloud-disabled confirmation required")
+    args.ollama_identity=None
+    if args.provider=="ollama":
+        try:
+            with httpx.Client(trust_env=False,follow_redirects=False,timeout=30) as client:
+                args.ollama_identity=policy.ollama_identity(client,f"http://127.0.0.1:{args.port}",args.model)
+        except (policy.AgentError,httpx.HTTPError,ValueError,KeyError) as exc:
+            p.error(str(exc) if isinstance(exc,policy.AgentError) else "Ollama identity preflight failed")
+        if args.model_revision and args.model_revision!=args.ollama_identity["digest"]:
+            p.error("Ollama model revision differs from requested pin")
+        args.model_revision=args.ollama_identity["digest"]
+        has_vision="vision" in args.ollama_identity["capabilities"]
+        if args.modality=="text,image" and not has_vision:
+            p.error("Ollama model does not advertise vision; use --modality text or import a vision projector")
+        if args.modality=="auto":
+            args.modality="text,image" if has_vision else "text"
+        print("Ollama identity:",json.dumps(args.ollama_identity),flush=True)
+    elif args.modality=="auto":
+        args.modality="text,image"
+    print("DocPilot modality:",args.modality,flush=True)
     rev=subprocess.check_output(["git","-C",str(args.upstream),"rev-parse","HEAD"],text=True).strip()
     dirty=subprocess.check_output(["git","-C",str(args.upstream),"status","--porcelain","--untracked-files=all"],text=True)
     if rev!=policy.UPSTREAM or dirty.strip():
@@ -159,6 +182,7 @@ def main():
             "requests":args.requests,"seconds":args.seconds,"turn_seconds":args.turn_seconds,
             "context":args.context,"output_tokens":args.output_tokens,"reasoning":args.reasoning,
             "environment":"poppler_page_nodes_and_rendered_pdf_v1","protocol":"vllm_tags",
+            "modality":args.modality,"ollama_identity":args.ollama_identity,"port":args.port,
             "solver_disabled":True,"page_text_sha256":v1.digest(v1.stable(pages)),
             "script_hashes":{Path(m.__file__).name:v1.digest(Path(m.__file__).read_bytes())
                 for m in (policy,v1,v2,rules,nav,sys.modules[__name__])}}
@@ -173,6 +197,7 @@ def main():
         members=Counter(m["status"] for r in rows for a in r["answers"] for m in a["members"].values())
         obj={"benchmark":"docpilot_upstream","status":"development_unscored","qualification":False,
              "provider":args.provider,"model":args.model,"run_id":run.name,
+             "modality":args.modality,"model_revision":args.model_revision,"ollama_identity":args.ollama_identity,
              "expected_batches":len(jobs),"attempted_batches":len(rows),
              "structurally_valid_batches":sum(r["status"]=="structurally_valid" for r in rows),
              "full_document_pages":len(pages),"field_status_counts":dict(fields),
@@ -186,14 +211,15 @@ def main():
     with ExitStack() as stack:
         local=stack.enter_context(httpx.Client(trust_env=False,follow_redirects=False,timeout=30))
         endpoint=f"http://127.0.0.1:{args.port}/v1"
-        if not auth:
+        if args.provider=="vllm":
             response=local.get(endpoint+"/models")
             response.raise_for_status()
             if args.model not in {m["id"] for m in response.json()["data"]}:
                 p.error("Requested local vLLM model not served")
         root=Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="cc-docpilot-input-")))
-        render_images(raw,len(pages),root)
-        nodes=build_nodes(pages,root,DocumentNode)
+        if args.modality!="text":
+            render_images(raw,len(pages),root)
+        nodes=build_nodes(pages,root if args.modality!="text" else None,DocumentNode)
         # Upstream may generate thumbnail/cache paths. Only permit images from
         # this fresh public-fixture workspace; block URL and data inputs at
         # the path resolver, before any filesystem read.
@@ -254,7 +280,7 @@ def main():
             try:
                 env=SafeEnvironment(nodes,workspace_dir=root/"workspace")
                 tools=build_default_tool_collection(llm_client=llm,
-                    navigate_config=NavigateConfig(modal="text,image",page_thumbnail_size=512,image_page_set_size=5,top_k=None),
+                    navigate_config=NavigateConfig(modal=args.modality,page_thumbnail_size=512,image_page_set_size=5,top_k=None),
                     extract_config=ExtractConfig(if_enhanced=False,max_pages=4),workspace_dir=root/"workspace")
                 agent=VLLMTagsAgent(tools=tools,llm_client=llm)
                 state=asyncio.run(agent.solve(question,env,["rp2040"],

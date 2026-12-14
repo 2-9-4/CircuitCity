@@ -20,6 +20,7 @@ from circuitcity.agents.isolation import BwrapIsolation
 from circuitcity.agents.pi_runner import PI_VERSION, PiConfig, build_launch
 from circuitcity.agents.process import AgentError, execute
 from circuitcity.tools.mcp import host_bridge
+from circuitcity.providers.ollama import DIGEST, local_model, _remote, _error_category
 
 UPSTREAM="b8eb7246c2022fd8f03251e42facd8074bbf488a"
 
@@ -116,6 +117,97 @@ async def pi_policy(args,auth,messages,deadline,output):
         return obj
 
 
+def ollama_identity(client,origin,model,*,expected=None):
+    """Pin the installed GGUF and daemon, never pull or route to cloud."""
+    if not local_model(model):
+        raise AgentError("LOCAL_OLLAMA_TAG_REQUIRED")
+    version=client.get(origin+"/api/version")
+    version.raise_for_status()
+    tags=client.get(origin+"/api/tags")
+    tags.raise_for_status()
+    matches=[m for m in tags.json()["models"] if m.get("name")==model and m.get("model",model)==model]
+    if len(matches)!=1:
+        raise AgentError("LOCAL_MODEL_NOT_INSTALLED")
+    item=matches[0]
+    digest=item.get("digest","")
+    if not DIGEST.fullmatch(digest) or _remote(item) or item.get("details",{}).get("format")!="gguf":
+        raise AgentError("NONLOCAL_OR_UNSUPPORTED_MODEL")
+    show=client.post(origin+"/api/show",json={"model":model})
+    show.raise_for_status()
+    info=show.json()
+    if _remote(info):
+        raise AgentError("NONLOCAL_OR_UNSUPPORTED_MODEL")
+    caps=info.get("capabilities",[])
+    daemon=version.json().get("version")
+    if not isinstance(daemon,str) or not daemon or not isinstance(caps,list):
+        raise AgentError("INVALID_OLLAMA_IDENTITY")
+    identity={"digest":digest,"version":daemon,"capabilities":sorted(caps)}
+    if expected is not None and identity!=expected:
+        raise AgentError("OLLAMA_IDENTITY_CHANGED")
+    return identity
+
+
+def ollama_messages(messages):
+    # Keep native roles. Use Ollama's per-message base64 image array.
+    flatten(messages)  # validate all embedded images before forwarding
+    result=[]
+    for m in messages:
+        content=m["content"]
+        if isinstance(content,str):
+            result.append({"role":m["role"],"content":content})
+            continue
+        parts=[]
+        images=[]
+        for p in content:
+            if p["type"]=="text":
+                parts.append(p["text"])
+            else:
+                images.append(p["image_url"]["url"].split(",",1)[1])
+                parts.append(f"[Image {len(images)} attached to this message]")
+        msg={"role":m["role"],"content":"\n".join(parts)}
+        if images:
+            msg["images"]=images
+        result.append(msg)
+    return result
+
+
+def ollama_completion(client,origin,args,payload,output,event,timeout):
+    identity=ollama_identity(client,origin,args.model,expected=args.ollama_identity)
+    messages=ollama_messages(payload["messages"])
+    if any(m.get("images") for m in messages):
+        if args.modality=="text":
+            raise AgentError("UNEXPECTED_IMAGE_IN_TEXT_LANE")
+        if "vision" not in identity["capabilities"]:
+            raise AgentError("OLLAMA_VISION_UNAVAILABLE")
+    options={"num_ctx":args.context,"num_predict":output,"temperature":0}
+    if payload.get("stop"):
+        options["stop"]=payload["stop"] if isinstance(payload["stop"],list) else [payload["stop"]]
+    body={"model":args.model,"stream":False,"messages":messages,
+          "options":options,"keep_alive":"10m"}
+    if "thinking" in identity["capabilities"]:
+        body["think"]=False
+    response=client.post(origin+"/api/chat",json=body,timeout=timeout)
+    if response.status_code!=200:
+        event["error_category"]=_error_category(response.content[:4096])
+        raise AgentError(f"OLLAMA_HTTP_{response.status_code}")
+    raw=response.json()
+    event["usage"]={"input_tokens":raw.get("prompt_eval_count"),
+                    "output_tokens":raw.get("eval_count")}
+    event["ollama_done_reason"]=raw.get("done_reason")
+    if raw.get("model")!=args.model or raw.get("error") or raw.get("done") is not True:
+        raise AgentError("INVALID_OLLAMA_RESPONSE")
+    if raw.get("done_reason")=="length":
+        raise AgentError("INCOMPLETE_GENERATION")
+    message=raw.get("message") or {}
+    text=message.get("content")
+    event["assistant_content"]=text if isinstance(text,str) else None
+    if not isinstance(text,str) or not text.strip() or message.get("tool_calls"):
+        raise AgentError("OLLAMA_EXPECTED_ACTION_TAG_TEXT")
+    return {"id":"cc-ollama-policy","object":"chat.completion","created":int(time.time()),
+            "model":args.model,"choices":[{"index":0,"finish_reason":"stop",
+            "message":{"role":"assistant","content":text}}]}
+
+
 class PolicyTransport:
     """SDK-compatible synchronous transport; upstream still owns all actions."""
     def __init__(self,args,auth,trace,deadline,checkpoint,*,local_client=None,remote_call=None):
@@ -164,6 +256,9 @@ class PolicyTransport:
                 data={"id":"cc-pi-policy","object":"chat.completion","created":int(time.time()),
                     "model":self.args.model,"choices":[{"index":0,"finish_reason":"stop",
                     "message":{"role":"assistant","content":text}}]}
+            elif self.args.provider=="ollama":
+                data=ollama_completion(self.local_client,self.base_url.removesuffix("/v1"),
+                    self.args,payload,output,event,min(self.args.turn_seconds,max(.1,self.deadline-time.time())))
             else:
                 response=self.local_client.post(self.base_url+"/chat/completions",json=payload,
                     timeout=min(self.args.turn_seconds,max(.1,self.deadline-time.time())))
