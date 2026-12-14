@@ -14,6 +14,7 @@ import time
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from benchmarks import document_agent as agent
+from benchmarks import api_cost
 from benchmarks import document_unified as unified
 from benchmarks import document_conversation as conversation
 from benchmarks import document_pi_unified as pi
@@ -56,7 +57,12 @@ def main():
     p.add_argument("--turn-seconds",type=int,default=180)
     p.add_argument("--batch-id",action="append",default=[])
     p.add_argument("--retry-failed",action="store_true")
+    p.add_argument("--api-rates",help="JSON rates in USD per million tokens: input, cached_input, output, cache_write")
     args=p.parse_args()
+    try:
+        rates=api_cost.rate_card(args.provider,args.model,args.api_rates)
+    except ValueError as exc:
+        p.error(str(exc))
     if min(args.steps,args.context,args.output_tokens,args.seconds,args.turn_seconds)<1 or args.output_tokens>=args.context:
         p.error("Invalid limits")
     transport=args.transport or ("structured" if args.provider=="ollama" else "native")
@@ -140,6 +146,11 @@ def main():
     done={row["batch_id"] for row in rows if not args.retry_failed or row["status"]=="structurally_valid"}
 
     def save():
+        cost={}
+        if args.provider!="ollama":
+            cost={"api_rate_card":rates,"api_cost_estimate":api_cost.summarize(rows,rates)}
+            for row in rows:
+                row["api_cost_estimate"]=api_cost.estimate(row,rates)
         members=Counter(m["status"] for row in rows for a in row["answers"] for m in a["members"].values())
         fields=Counter(a["status"] for row in rows for a in row["answers"])
         v1.write_json(report,{"schema_version":1,"benchmark":"docling_unified",
@@ -151,7 +162,7 @@ def main():
             "attempted_batches":len(rows),"structurally_valid_batches":sum(
                 row["status"]=="structurally_valid" for row in rows),
             "complete":len(rows)==len(jobs),"field_status_counts":dict(fields),
-            "member_status_counts":dict(members),"batches":rows})
+            "member_status_counts":dict(members),"batches":rows,**cost})
 
     print("Report:",report,flush=True)
     save()
@@ -193,6 +204,8 @@ def main():
                         "output_tokens":meter.get("output_tokens"),
                         "tool_calls":len(trace)}
                     row["usage_unreported_turns"]=0 if meter.get("complete") is True else None
+                if args.provider!="ollama":
+                    row["api_cost_estimate"]=api_cost.estimate(row,rates)
                 v1.write_json(attempt/"status.json",row)
                 if event:
                     calls=[c["name"] for c in event.get("calls",[])]
@@ -232,6 +245,10 @@ def main():
             save()
             print(f"{bid}: {row['status']} {row['navigation_stop']} "
                   f"({len(trace)} requests, {row['elapsed_ms']} ms)",flush=True)
+            if args.provider!="ollama":
+                print("  "+api_cost.display(row["api_cost_estimate"]),flush=True)
+    if args.provider!="ollama":
+        print("Total: "+api_cost.display(api_cost.summarize(rows,rates)),flush=True)
     print(report,flush=True)
     return 0 if all(r["status"]=="structurally_valid" for r in rows) else 1
 

@@ -14,7 +14,7 @@ const version = JSON.parse(readFileSync(
 const cfg = JSON.parse(readFileSync(0, "utf8"));
 const remote = cfg.benchmarkProvider === "openai-codex";
 const unified = remote && cfg.benchmarkUnified === true;
-const metering = { requests: 0, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, complete: true };
+const metering = { requests: 0, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cache_write_input_tokens: 0, max_request_input_tokens: 0, complete: true };
 let budgetExceeded = false;
 // Opt-in public document experiment, no raw arguments, answers or error bodies.
 const trace = [];
@@ -182,6 +182,8 @@ try {
         } else {
           metering.input_tokens += u.input + u.cacheRead + u.cacheWrite;
           metering.cached_input_tokens += u.cacheRead;
+          metering.cache_write_input_tokens += u.cacheWrite;
+          metering.max_request_input_tokens = Math.max(metering.max_request_input_tokens, u.input + u.cacheRead + u.cacheWrite);
           metering.output_tokens += u.output;
           if (u.output > cfg.output) budgetExceeded = true;
         }

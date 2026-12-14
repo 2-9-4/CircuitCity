@@ -17,6 +17,7 @@ import time
 from uuid import uuid4
 
 from benchmarks import document_navigation as nav
+from benchmarks import api_cost
 from benchmarks import document_evidence_v3 as rules
 from benchmarks import run_document_eval_v3 as v3
 from benchmarks import codex_document_proxy as remote
@@ -255,6 +256,8 @@ def batch(args,doc,source,questions,contract,profile,auth,batch_dir):
                 meter=obj.get("metering",{})
                 result["usage"]={"input_tokens":meter.get("input_tokens"),"output_tokens":meter.get("output_tokens"),
                     "cached_input_tokens":meter.get("cached_input_tokens"),"requests":meter.get("requests"),
+                    "cache_write_input_tokens":meter.get("cache_write_input_tokens"),
+                    "max_request_input_tokens":meter.get("max_request_input_tokens"),
                     "complete":meter.get("complete"),"cost_usd_micros":None}
                 if (obj.get("version")!=PI_VERSION or obj.get("ok") is not True):
                     code=obj.get("code")
@@ -349,6 +352,7 @@ def main():
     p.add_argument("--max-new-batches",type=int)
     p.add_argument("--batch-id",action="append",default=[],help="Run only named original batches; no rebatching")
     p.add_argument("--submission-wire",choices=("nested","json-string","native-final"),default="nested")
+    p.add_argument("--api-rates",help="JSON rates in USD per million tokens: input, cached_input, output, cache_write")
     args=p.parse_args()
     if not args.node or min(args.context,args.input_tokens,args.output_tokens,args.per_turn,args.tool_calls,
             args.max_requests,args.document_bytes,args.seconds)<1 or not 1<=args.batch_size<=7:
@@ -436,7 +440,16 @@ def main():
     report_path=run/"report.json"
     rows=json.loads(report_path.read_text())["batches"] if report_path.exists() else []
     done={row["batch_id"] for row in rows}
+    try:
+        rates=api_cost.rate_card(args.provider,args.model,args.api_rates)
+    except ValueError as exc:
+        p.error(str(exc))
     def save():
+        cost={}
+        if args.provider=="codex":
+            cost={"api_rate_card":rates,"api_cost_estimate":api_cost.summarize(rows,rates)}
+            for row in rows:
+                row["api_cost_estimate"]=api_cost.estimate(row,rates)
         fields={}
         members={}
         for row in rows:
@@ -450,7 +463,7 @@ def main():
             "full_document_pages":len(pages),"outline_sections":len(doc.sections),"caption_count":len(doc.captions),
             "expected_fields":23,"expected_members":56,"expected_batches":len(jobs),"attempted_batches":len(rows),
             "structurally_valid_batches":sum(r["status"]=="structurally_valid" for r in rows),
-            "field_status_counts":fields,"member_status_counts":members,"complete":len(rows)==len(jobs),"batches":rows})
+            "field_status_counts":fields,"member_status_counts":members,"complete":len(rows)==len(jobs),"batches":rows,**cost})
     print(f"Document: {len(pages)} pages, {len(doc.sections)} sections, {len(doc.captions)} captions\nReport: {report_path}",flush=True)
     try:
         new=0
@@ -471,6 +484,8 @@ def main():
             row.update(batch_id=bid,field_ids=[q["field_id"] for q in questions])
             rows.append(row)
             save()
+            if args.provider=="codex":
+                print("  "+api_cost.display(row["api_cost_estimate"]),flush=True)
             new+=1
             print(f"{bid}: {row['status']} {row.get('failure_code','')} ({len(row['navigation'])} navigation calls, {row['elapsed_ms']} ms)",flush=True)
             if row.get("failure_code") in {"PI_MODEL_UNAVAILABLE","OLLAMA_PREFLIGHT_FAILED","LOCAL_MODEL_NOT_INSTALLED",
@@ -483,6 +498,8 @@ def main():
     finally:
         doc.close()
     save()
+    if args.provider=="codex":
+        print("Total: "+api_cost.display(api_cost.summarize(rows,rates)),flush=True)
     print(report_path)
     selected=set(args.batch_id) if args.batch_id else {bid for bid,_ in jobs}
     if args.max_new_batches is not None and not args.batch_id:

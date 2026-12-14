@@ -342,3 +342,45 @@ request and wall limits remain; no aggregate token target is applied
 in this lane. Pi's own incomplete generation handling remains distinct
 from the Python conversation loop. The existing older Pi benchmark
 and API-key backends remain available but are not invoked by this command.
+
+
+### API-equivalent cost estimates
+
+The unified runner and legacy V4 cloud lane print per-batch and total
+estimated API-equivalent USD cost and retain the rate card and token
+breakdown in their reports. Rates are a pinned offline snapshot of standard
+short-context OpenAI text pricing verified 2026-12-13, not actual OAuth
+charges. Cache reads and writes are counted separately when available.
+Unknown usage or missing cache counts are labeled, and prompts above the
+short-context threshold are flagged rather than silently claimed exact.
+Totals cover the latest reported attempt per batch, not superseded or
+interrupted attempts. Unknown model IDs need an explicit override:
+
+    --api-rates '{"input":2,"cached_input":0.2,"output":10,"cache_write":2.5}'
+
+Values are USD per million tokens. The example rates are illustrative,
+not a quote for a specific model. No network pricing lookup is performed.
+Reprice an existing report offline without rerunning inference:
+
+    python -m benchmarks.api_cost /path/to/report.json
+
+Local models have no API charge estimate; electricity and hardware costs
+are outside this calculation.
+
+### Ternary Bonsai local comparison
+
+For an already downloaded stock Ollama-compatible Q2_0 model:
+
+    MODEL='hf.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF:Q2_0'
+    DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | jq -r --arg m "$MODEL" '.models[] | select(.name==$m) | .digest')
+    VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | jq -r .version)
+    python -m benchmarks.run_document_eval_unified \
+      --cache "$CACHE/parsed" --work "$CACHE/runs/unified-v1" \
+      --model "$MODEL" --digest "$DIGEST" --version "$VERSION" \
+      --confirm-cloud-disabled --batch-id identity-2 --batch-id power-1 \
+      --transport native --think off --steps 50
+
+Use the exact name from ollama list if Ollama normalizes the tag.
+Native tool calling and structured outputs are separate test lanes;
+if the native template does not work, explicitly retry with structured.
+The model is not qualified until evaluated. No changes to the cache.
