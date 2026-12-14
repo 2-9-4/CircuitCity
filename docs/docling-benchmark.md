@@ -188,3 +188,46 @@ cells, section windows are heuristic, adjacent pages are not merged into
 a single table, and deterministic extraction only handles a narrow supply
 table schema. The index is rebuilt in memory from persistent parsed caches
 on each run. No profile is qualified and no evidence guards are relaxed.
+
+## Multi-step navigation experiment
+
+The new runner is an alternative to fixed-retrieval v2 and the earlier Pi
+benchmark. It uses the existing numbered body-section tree plus the Docling
+section/table search index. The model chooses search, section inspection,
+reference resolution, page/section/table reads and finish. Search previews
+do not grant citation permission. The host collects every actual read and
+performs one typed extraction over all accumulated original lines. No
+deterministic answer extractor, fixed evidence budget, cumulative token
+quota, or preference for novel evidence. The only defaults are physical
+context (65536), per-request output capacity (8192), 24 navigation steps and
+900 seconds per job, adjustable for diagnosis. No automatic context
+compaction yet; provider-side context truncation is not independently
+detectable from reported token counts. Use a larger supported context or
+fieldwise runs if needed.
+
+    CACHE="$PWD/.cache/docling"
+    WORK="$CACHE/runs/agentic-v1"
+    VERSION=$(curl -fsS http://127.0.0.1:11434/api/version | jq -r .version)
+    for MODEL in nemotron-3.5-bolt:e4b qwen3.5:4b; do
+      DIGEST=$(curl -fsS http://127.0.0.1:11434/api/tags | jq -r --arg m "$MODEL" '.models[] | select(.name==$m) | .digest')
+      python -m benchmarks.run_document_eval_agentic --cache "$CACHE/parsed" \
+        --work "$WORK" --model "$MODEL" --digest "$DIGEST" --version "$VERSION" \
+        --confirm-cloud-disabled --batch-id identity-2 --batch-id power-1
+    done
+
+Omit batch filters to resume the full questionnaire. Optional --fieldwise
+changes the job partition (distinct fingerprint); use field-specific job
+IDs such as identity-2-package when selecting batches. --think on enables
+model thinking. Tool calls use typed JSON actions through the existing
+ModelBackend interface, deliberately bypassing native Ollama tool parsing
+and Pi's gateway for this public-fixture experiment. Each action and
+observation is recorded. Native tool calling can be added as a transport
+adapter without changing the host tool implementations. Cloud is still
+disabled; a future explicitly authorized cloud backend can use this
+same protocol, but has not been implemented/tested here. The runner is
+benchmark-only and does not modify production grants or routing.
+
+Empty qualifier strings are normalized after strict schema parsing;
+original parsed proposals are retained. Existing V3 evidence rules and
+V4 placeholder rejection apply. Semantic correctness and coverage still
+require independent evaluation; no promotion follows from this experiment.
