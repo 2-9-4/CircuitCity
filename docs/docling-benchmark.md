@@ -249,3 +249,16 @@ Provider failures are recorded even before the first action, and no-evidence
 failures retain the navigation stop code. Interrupted attempts are kept
 rather than overwritten on resume. These are general control-flow changes,
 not answer-specific extraction heuristics.
+
+Final inference now has independent --final-think (default off) and
+--final-seconds (default 180). Navigation thinking remains --think. The
+runner prints final extraction start, periodic waiting messages, provider
+diagnostics, and validation start; attempts/status.json checkpoints the
+current phase. A cancelled client request does not guarantee the daemon
+has stopped generation. Inspect ollama ps and daemon logs if GPU activity
+continues. --replay-navigation /path/to/run/attempts/identity-2/navigation.json
+with exactly one --batch-id identity-2 reuses the earlier actual reads
+after matching source/fixture/contract/cache fingerprints and replaying
+the read tools against the current pinned source. Search previews are
+not evidence. A replay is a distinct extraction-only experiment, not a
+new navigation measurement. The original trace is preserved. 

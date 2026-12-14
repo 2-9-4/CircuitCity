@@ -349,3 +349,32 @@ def normalized_response(content,model):
                 if isinstance(row,dict):
                     row["conditions"]=[c for c in row["conditions"] if c.strip()]
     return model.model_validate(raw,strict=True)
+
+
+def replay_reads(session, trace):
+    """Reconstruct only previously delivered source ranges from a saved trace.
+    Never promote search previews or trust saved text as source. Require each
+    actual read's recorded range and text to match a fresh authorized read.
+    """
+    def parts(result):
+        return result.get("pages", [result])
+    for event in trace:
+        call=event.get("action")
+        if not call or call["tool"] not in ("read_page","read_section","read_table"):
+            continue
+        result=event.get("result",{})
+        if "error" in result:
+            continue
+        action=v2.parse_response(dump({"action":call}),Action).action
+        try:
+            fresh=session.execute(action.tool,action.arguments)
+        except ToolError:
+            raise ValueError("REPLAY_READ_FAILED") from None
+        def ranges(obj):
+            return [(p["page"],p["first_line"],p["last_line"],p.get("text"))
+                    for p in parts(obj)]
+        if ranges(result)!=ranges(fresh):
+            raise ValueError("REPLAY_SOURCE_MISMATCH")
+    if not session.spans():
+        raise ValueError("REPLAY_NO_READ_EVIDENCE")
+    return session.spans()

@@ -116,3 +116,24 @@ def test_provider_failure_is_traced():
         assert trace==[{"step":1,"error":"INCOMPLETE_GENERATION","phase":"provider"}]
     finally:
         index.close()
+
+
+def test_replay_reads_only_real_evidence_and_reject_tampering():
+    import copy
+    import pytest
+    index=a.Index([["Chapter 1. Overview","Voltage 3.3 V"],["Other fact"]],["",""])
+    try:
+        session=a.Session(index)
+        read={"tool":"read_page","arguments":{"page":1}}
+        result=session.execute("read_page",a.ReadPage(page=1))
+        trace=[{"action":{"tool":"search","arguments":{"query":"other"}},
+                "result":{"hits":[{"page":2,"first_line":1,"last_line":1}]}},
+               {"action":read,"result":result}]
+        replayed=a.replay_reads(a.Session(index),trace)
+        assert len(replayed)==1 and replayed[0].page==1
+        bad=copy.deepcopy(trace)
+        bad[1]["result"]["text"]="fake"
+        with pytest.raises(ValueError,match="REPLAY_SOURCE_MISMATCH"):
+            a.replay_reads(a.Session(index),bad)
+    finally:
+        index.close()
