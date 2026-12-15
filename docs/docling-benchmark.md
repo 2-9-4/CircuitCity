@@ -510,3 +510,15 @@ when the number directly modifies that IO description. The research prompt
 asks the agent to distinguish supported/design/example frequencies and
 consult explicit count summaries. No answer values or source locators are
 provided by the prompt or the guard.
+
+
+### Portable run provenance
+
+Unified reports embed the same script and Pi worker hashes used by the
+run fingerprint, as well as source, fixture and contract digests and
+inference settings. This makes an exported report comparable to the
+actual checked-out code without needing the adjacent config.json.
+Older reports already have the full configuration in
+<work>/<run_id>/config.json. Compare its script_hashes with the
+SHA-256 of the imported modules. This is reproducibility metadata,
+not proof that an individual proposal is correct.

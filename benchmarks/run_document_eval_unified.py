@@ -176,6 +176,16 @@ def main():
         v1.write_json(report,{"schema_version":1,"benchmark":"docling_unified",
             "run_id":run_id,"status":"development_unscored","qualification":False,
             "provider":args.provider,"model":args.model,"transport":transport,
+            "run_provenance":{
+                "script_hashes":config["script_hashes"],
+                "pi_hashes":config.get("pi_hashes",{}),
+                "source_sha256":source["sha256"],
+                "page_text_sha256":config["page_text_sha256"],
+                "contract_sha256":v1.digest(v1.stable(contract)),
+                "fixture_sha256":v1.digest(v1.stable(fixture)),
+                "inference_settings":{k:config[k] for k in
+                    ("thinking","steps","context","output_tokens","seconds","turn_seconds","reasoning","digest","version","pi_version")
+                    if k in config}},
             "full_document_pages":len(pages),"expected_batches":len(jobs),
             "granularity":args.granularity,"selected_task_ids":sorted(selected_ids),
             "selected_tasks_complete":selected_ids.issubset({r["batch_id"] for r in rows}),
