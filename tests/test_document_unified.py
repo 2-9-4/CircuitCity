@@ -186,3 +186,26 @@ def test_complete_finish_requires_no_extra_review(session):
     assert session.pending()==[]
     assert session.execute("finish",{"reason":"All members sourced"})["finished"]
     assert not session.finish_reviewed
+
+
+def test_completion_recovery_reads_unvisited_source():
+    pages=[["Chapter 1. Overview","Package body width is not specified here."],
+           ["Chapter 2. Physical dimensions","Body width is 7 mm."],
+           ["Chapter 3. Pin information","Package has 56 pins."]]
+    index=a.Index(pages,["","",""])
+    try:
+        s=u.UnifiedSession(index,QUESTIONS,CONTRACT,SOURCE)
+        s.execute("read_page",{"page":1})
+        result=s.execute("finish",{"reason":"Not found in overview"})
+        recovery=result["recovery"]
+        assert recovery["searches"]
+        assert all(p["page"]!=1 for p in recovery["pages"])
+        assert any(p["page"]==2 for p in recovery["pages"])
+        assert len(recovery["pages"])<=6
+        assert all(p["last_line"]-p["first_line"]<80 for p in recovery["pages"])
+        response=s.execute("submit_x",{"body_width_mm":{
+            "value":7.0,"conditions":[],"evidence":["p2l2"]}})
+        assert response["current_status"]["x"]["body_width_mm"]=="proposed"
+        assert s.execute("finish",{"reason":"Remaining count unknown"})["finished"]
+    finally:
+        index.close()

@@ -103,7 +103,7 @@ class Index:
         self.db.close()
         self.doc.close()
 
-    def search(self, args):
+    def search(self, args, *, exclude_covered=None):
         query = v2.query_for(args.query)
         if not query:
             raise ToolError("EMPTY_SEARCH")
@@ -125,6 +125,8 @@ class Index:
                 a,b=max(a,lo),min(b,hi)
                 if a>b:
                     continue
+            if exclude_covered is not None and all((p,n) in exclude_covered for n in range(a,b+1)):
+                continue
             key=(p,a,b)
             if key in seen:
                 continue

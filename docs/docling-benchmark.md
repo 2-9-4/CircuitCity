@@ -522,3 +522,16 @@ Older reports already have the full configuration in
 <work>/<run_id>/config.json. Compare its script_hashes with the
 SHA-256 of the imported modules. This is reproducibility metadata,
 not proof that an individual proposal is correct.
+
+
+### Host-owned completion recovery
+
+The first incomplete finish now searches the full document using the
+pending member names, field search terms and original question, filtering
+out fully read search spans before ranking limits are applied. The host
+delivers up to six distinct-page source spans of at most 80 lines each
+through the same evidence ledger used for ordinary reads. Search locations,
+queries and delivered passages appear in the deferred-finish trace.
+The model can submit from these spans or continue navigation; a second
+finish still permits abstention. No previous answer values, gold source
+locations or semantic acceptance decisions enter this recovery stage.
