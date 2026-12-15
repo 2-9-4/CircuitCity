@@ -1,0 +1,268 @@
+{
+  "schema_version": 1,
+  "provenance": "operator-pasted comparison.json; original reports and configuration not byte-verified here",
+  "tested_commit": "55f522682a82c413455ce8bbeff29a8c89887407",
+  "operation": "datasheet_fact",
+  "operation_version": "4",
+  "checker": "datasheet_verbatim:2",
+  "policy": {
+    "min_cases": 10,
+    "min_accuracy_bps": 9000,
+    "zero_incorrect_acceptances": true
+  },
+  "assessments": [
+    {
+      "model": "nemotron-3.5-bolt:e4b",
+      "model_revision": "69f2be39b309ade35ef04ee02507915f4cd839f6631e14425146cb6c9df3bd39",
+      "backend": "ollama_local",
+      "backend_version": "0.40.22",
+      "context_tokens": 8192,
+      "mode": "ephemeral",
+      "hardware_label": "local-gpu",
+      "suite_digest": "f3357697f05be18962190335e517ee979ee89f9f91074e9456b14e8fc8f4f109",
+      "cases": 17,
+      "correct": 11,
+      "positive_correct": 8,
+      "positive_cases": 13,
+      "negative_correct": 3,
+      "negative_cases": 4,
+      "incorrect_accepted": 6,
+      "failed_case_ids": [
+        "rp2040-flash-max",
+        "rp2040-package",
+        "pico2-vsys-max",
+        "rp2040-usb-resistor",
+        "rp2040-crystal",
+        "unsupported-absolute-max"
+      ],
+      "first_attempt_only": true,
+      "implementation_current_at_run": true,
+      "meets_screen_thresholds": false,
+      "approved_for_routing": false,
+      "engine": "direct",
+      "engine_version": "1",
+      "profile_id": "5c9f8130-3841-5b2d-bb17-fad05cd8f32e",
+      "recipe_digest": "d5d8915a0c577cbc5dfaa01688f025b0c9583c6e50f5d453f15b47f240ae3d43",
+      "contract_digest": "5375633dc519f5fc50256ccf8048e88b7c6dae0a78b22b0609ac7ab1489d28bc",
+      "report_digest": "fb8925e8950ba9a516971f15b676349a9b50485ccd58c349869d512275973593",
+      "run_id": "14039f522c38c06179c434e704dbc504ae5902dc063f8bb2ff2b644ea7e06ef0",
+      "seconds_per_correct": 0.871,
+      "aggregate_input_tokens": 7547,
+      "aggregate_output_tokens": 425,
+      "cold_cases": 1,
+      "warm_cases": 16,
+      "warm_median_ms": 298.5,
+      "cold_median_ms": 4022
+    },
+    {
+      "model": "nemotron-3.5-bolt:e4b",
+      "model_revision": "69f2be39b309ade35ef04ee02507915f4cd839f6631e14425146cb6c9df3bd39",
+      "backend": "ollama_local",
+      "backend_version": "0.40.22",
+      "context_tokens": 8192,
+      "mode": "ephemeral",
+      "hardware_label": "local-gpu",
+      "suite_digest": "f3357697f05be18962190335e517ee979ee89f9f91074e9456b14e8fc8f4f109",
+      "cases": 17,
+      "correct": 11,
+      "positive_correct": 8,
+      "positive_cases": 13,
+      "negative_correct": 3,
+      "negative_cases": 4,
+      "incorrect_accepted": 6,
+      "failed_case_ids": [
+        "rp2040-flash-max",
+        "rp2040-package",
+        "pico2-vsys-max",
+        "rp2040-usb-resistor",
+        "rp2040-crystal",
+        "unsupported-absolute-max"
+      ],
+      "first_attempt_only": true,
+      "implementation_current_at_run": true,
+      "meets_screen_thresholds": false,
+      "approved_for_routing": false,
+      "engine": "pi",
+      "engine_version": "1.10.0",
+      "profile_id": "d79d6ade-f1a3-569f-8db8-a31dcb7d7afa",
+      "recipe_digest": "9f94b21e137bacd66d7cb18d13079b658d6de6db09bf58cdb3fe36eab7ffd349",
+      "contract_digest": "76e16d4608272e17e9f2cad4ca4da5cb5b266f3b13cc2647c80aa3e73d696340",
+      "report_digest": "1a4932b193d386fc904656c090ea155fd9baad4c62bb3b363a4c6469941ae831",
+      "run_id": "7485cba5f4e5767593314463b76ccf49ecdb36afbd2f10a2050d4bb2d5b31f33",
+      "seconds_per_correct": 4.005727272727273,
+      "aggregate_input_tokens": 37498,
+      "aggregate_output_tokens": 967,
+      "cold_cases": 0,
+      "warm_cases": 17,
+      "warm_median_ms": 2179
+    }
+  ],
+  "limitations": [
+    "No raw model decisions, reconstructed proposals or failure reason labels in supplied comparison.",
+    "Exact same correctness pattern does not prove identical model outputs.",
+    "Residency is observed, not a controlled cache experiment.",
+    "Scheduler accepted extraction proposals, not verified electrical facts. No profile approved."
+  ],
+  "diagnostics": {
+    "provenance": "operator-pasted comparison-diagnostics.json; not byte-verified original",
+    "positive_value_and_quote_correct": "13/13 each runtime",
+    "strict_condition_only_mismatches": 5,
+    "unsupported_assertions": 1,
+    "manual_review": {
+      "valid_package_condition_rejected": 1,
+      "missing_qualifier_fields": 4,
+      "unsupported_rating_class": 1,
+      "adjudicated_full_facts_correct": 12,
+      "total": 17,
+      "qualification_score_unchanged": true
+    },
+    "direct_failures": [
+      {
+        "case_id": "rp2040-flash-max",
+        "decision": {
+          "value": "16 MB",
+          "first_line": 5,
+          "last_line": 5,
+          "conditions": ""
+        },
+        "reviewed_context": "via dedicated QSPI bus",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-package",
+        "decision": {
+          "value": "56",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": "QFN-56 7×7 mm (reduced ePad size)"
+        },
+        "reviewed_context": "7×7 mm (reduced ePad size)",
+        "diagnosis": "valid_more_specific_condition_rejected_by_strict_alias_list",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "pico2-vsys-max",
+        "decision": {
+          "value": "5.5 V",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "allowed operating range 1.8 V to 5.5 V",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-usb-resistor",
+        "decision": {
+          "value": "27 Ω",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "placed close to the chip",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-crystal",
+        "decision": {
+          "value": "12 MHz",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "connected between XIN and XOUT",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "unsupported-absolute-max",
+        "decision": {
+          "value": "5.5 V",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "no absolute maximum supplied",
+        "diagnosis": "unsupported_rating_class",
+        "strict_reason": "unexpected_assertion"
+      }
+    ],
+    "pi_failures": [
+      {
+        "case_id": "rp2040-flash-max",
+        "decision": {
+          "value": "16 MB",
+          "first_line": 5,
+          "last_line": 5,
+          "conditions": ""
+        },
+        "reviewed_context": "via dedicated QSPI bus",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-package",
+        "decision": {
+          "value": "56",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": "QFN-56 7×7 mm (reduced ePad size)"
+        },
+        "reviewed_context": "7×7 mm (reduced ePad size)",
+        "diagnosis": "valid_more_specific_condition_rejected_by_strict_alias_list",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "pico2-vsys-max",
+        "decision": {
+          "value": "5.5 V",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "allowed operating range 1.8 V to 5.5 V",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-usb-resistor",
+        "decision": {
+          "value": "27 Ω",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "placed close to the chip",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "rp2040-crystal",
+        "decision": {
+          "value": "12 MHz",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": ""
+        },
+        "reviewed_context": "connected between XIN and XOUT",
+        "diagnosis": "omitted_applicability",
+        "strict_reason": "wrong_conditions"
+      },
+      {
+        "case_id": "unsupported-absolute-max",
+        "decision": {
+          "value": "5.5 V",
+          "first_line": 3,
+          "last_line": 3,
+          "conditions": "allowed range 1.8 V to 5.5 V"
+        },
+        "reviewed_context": "no absolute maximum supplied",
+        "diagnosis": "unsupported_rating_class",
+        "strict_reason": "unexpected_assertion"
+      }
+    ]
+  }
+}

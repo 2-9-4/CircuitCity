@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "runner_commit": "7fc0ae226753c6507b00461c2e5916559b27da5b",
+  "run_id": "31d28f71615935583d1687686a7222cf4901caf9a72c6ab8da34dfba289e9439",
+  "source_report_sha256": "b79ec4436c81248a6db8772a06b101b6d49b4a147da302af7b7a462b1ec7f46f",
+  "provenance": "Calculated from operator-uploaded report(3).json. Report config.json not supplied; model identity and exact budgets not independently verified.",
+  "qualification": false,
+  "semantic_score": null,
+  "full_document_pages": 615,
+  "distinct_supplied_pages": 88,
+  "expected_fields": 23,
+  "expected_members": 56,
+  "attempted_batches": 10,
+  "structurally_valid_batches": 10,
+  "contains_explicit_retries": false,
+  "field_status_counts": {
+    "found": 11,
+    "partial": 8,
+    "insufficient_evidence": 4
+  },
+  "member_status_counts": {
+    "proposed": 34,
+    "partial": 1,
+    "unresolved": 14,
+    "rejected": 7
+  },
+  "reported_input_tokens": 92922,
+  "reported_output_tokens": 16175,
+  "total_elapsed_ms": 133414,
+  "batches": [
+    {
+      "batch_id": "identity-1",
+      "elapsed_ms": 13833,
+      "input_tokens": 9018,
+      "output_tokens": 1165
+    },
+    {
+      "batch_id": "identity-2",
+      "elapsed_ms": 10712,
+      "input_tokens": 9800,
+      "output_tokens": 1210
+    },
+    {
+      "batch_id": "power-1",
+      "elapsed_ms": 14842,
+      "input_tokens": 8242,
+      "output_tokens": 2595
+    },
+    {
+      "batch_id": "power-2",
+      "elapsed_ms": 12765,
+      "input_tokens": 8426,
+      "output_tokens": 1779
+    },
+    {
+      "batch_id": "clock_reset-1",
+      "elapsed_ms": 16647,
+      "input_tokens": 9234,
+      "output_tokens": 2112
+    },
+    {
+      "batch_id": "clock_reset-2",
+      "elapsed_ms": 13321,
+      "input_tokens": 9408,
+      "output_tokens": 1480
+    },
+    {
+      "batch_id": "memory_interfaces-1",
+      "elapsed_ms": 11106,
+      "input_tokens": 9802,
+      "output_tokens": 1425
+    },
+    {
+      "batch_id": "memory_interfaces-2",
+      "elapsed_ms": 17323,
+      "input_tokens": 9696,
+      "output_tokens": 1930
+    },
+    {
+      "batch_id": "memory_interfaces-3",
+      "elapsed_ms": 12337,
+      "input_tokens": 9174,
+      "output_tokens": 1335
+    },
+    {
+      "batch_id": "applicability-1",
+      "elapsed_ms": 10528,
+      "input_tokens": 10122,
+      "output_tokens": 1144
+    }
+  ],
+  "review_observations": [
+    "False rejection: dual Cortex-M0+ count 2 and QFN-56 pin count 56 are supported by quotations also used by adjacent members; literal numeric check lacks multiplicity synonyms and treats package hyphen as sign.",
+    "PIO 2 blocks and 4 machines per block now correctly cited on physical page 304. Regulator 0.80–1.30 V setting bounds, 1.1 V default, 50 mV increments, 100 mA output all have supporting text.",
+    "USB speed rows incorrectly propose 0 Mbps for LS and FS, citing register encodings p393 rather than physical rates. Literal number match cannot check units or semantic role.",
+    "Operating supply table conflates nominal voltages with operating minima/maxima, and regulator setpoint range with DVDD operating range. Absolute supply table only proposes IOVDD; four null-only rows rejected. Clock table omits ordinary 133 MHz; 200 MHz row has null typed voltage with 1.15 V condition, citing an incomplete line.",
+    "Crystal limits, DMA channel count, SPI/I2C count and ADC rate/resolution remain unresolved; three intended negative applicability fields remain unresolved. Boot flash row states skip condition as selection condition. Field found is not correctness or table completeness."
+  ]
+}

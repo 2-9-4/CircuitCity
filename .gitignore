@@ -21,3 +21,6 @@ build/
 *-backups/
 
 pi-worker/node_modules/
+
+# Persistent local Docling artifacts, parsed caches and evaluation runs
+/.cache/docling/

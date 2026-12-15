@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from circuitcity.contracts.approval import Approval, CheckResult, CheckSet
 from circuitcity.contracts.artifacts import Artifact, ArtifactRef, ArtifactSet
 from circuitcity.contracts.base import load_record, sha256
+from circuitcity.contracts.routing import RoutePlan
 from circuitcity.contracts.tasks import Proposal, TaskResult, TaskSpec, ToolCall
 from circuitcity.storage.db import migrate
 
@@ -236,6 +237,8 @@ class Scheduler:
             old = self._spec(row)
             if row["status"] not in ("stale", "blocked", "failed", "cancelled"):
                 raise ValueError("Task is not eligible for explicit revision")
+            if c.execute("SELECT 1 FROM routing_plans WHERE task_id=?", (id,)).fetchone():
+                raise ValueError("Routed tasks require a new logical task and route plan")
             if spec.project_id != old.project_id or spec.prerequisites != old.prerequisites:
                 raise ValueError("Revision must preserve project and dependency identities")
             if not self._current(c, spec.inputs):
@@ -273,10 +276,25 @@ class Scheduler:
         with self._tx() as c:
             return self._expire(c)
 
-    def claim(self) -> Claim | None:
+    def claim(self, *, task_id: UUID | None = None, route_digest: str | None = None) -> Claim | None:
         with self._tx() as c:
             self._expire(c)
-            for row in c.execute("SELECT * FROM workflow_tasks WHERE status='queued' ORDER BY rowid").fetchall():
+            if route_digest is not None:
+                if task_id is None:
+                    raise ValueError("Routed claim requires explicit task identity")
+                route = c.execute("SELECT plan FROM routing_plans WHERE task_id=?", (str(task_id),)).fetchone()
+                if route is None or sha256(route["plan"]) != route_digest:
+                    raise ValueError("Routed claim requires exact registered plan")
+                rows = c.execute("SELECT * FROM workflow_tasks WHERE status='queued' AND id=?",
+                                 (str(task_id),)).fetchall()
+            else:
+                sql = """SELECT t.* FROM workflow_tasks t WHERE t.status='queued'
+                    AND NOT EXISTS (SELECT 1 FROM routing_plans r WHERE r.task_id=t.id)"""
+                if task_id is None:
+                    rows = c.execute(sql+" ORDER BY t.rowid").fetchall()
+                else:
+                    rows = c.execute(sql+" AND t.id=?", (str(task_id),)).fetchall()
+            for row in rows:
                 spec = self._spec(row)
                 id = row["id"]
                 if not self._deps_ready(c, id):
@@ -455,6 +473,12 @@ class Scheduler:
                 return "stale"
             try:
                 result.validate_for(spec)
+                route = c.execute("SELECT plan,position FROM routing_plans WHERE task_id=?",
+                                  (str(result.task_id),)).fetchone()
+                if route is not None:
+                    choice = load_record(RoutePlan, route["plan"]).choices[route["position"]]
+                    if choice.task != spec or choice.recipe.profile != result.provenance.profile:
+                        raise ValueError("Routed result does not match exact selected profile")
                 self._verify_broker(c, spec, result, aid)
                 if result.provenance.profile.billing not in ("none", "local_compute"):
                     raise ValueError("Nonlocal billing is disabled")

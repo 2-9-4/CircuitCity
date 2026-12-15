@@ -314,3 +314,63 @@ def test_http_error_safe_diagnostics(tmp_path, path, status, code):
     assert calls.count(path) == 1
     assert b"PRIVATE_RESPONSE_BODY" not in result.canonical_bytes()
     assert result.provenance.usage.input_tokens is None
+
+
+def test_direct_generation_diagnostics_preserve_truncation_counts(tmp_path):
+    p = profile()
+    events = []
+    server = Server(response(done_reason="length", eval_count=256,
+        message={"role":"assistant","content":"PRIVATE_OUTPUT","thinking":"PRIVATE_REASONING"}))
+    backend = OllamaBackend(p,cloud_disabled=True,diagnostic=events.append,
+                           transport=httpx.MockTransport(server.handle))
+    result = asyncio.run(DirectRunner(backend,operations()).run(claim(tmp_path,p)))
+    assert result.failure_code == "INCOMPLETE_GENERATION"
+    assert not result.artifacts
+    assert events == [{"component":"direct_generation","done":True,"done_reason":"length",
+                       "requested_output_limit":256,"requested_thinking":"off","input_tokens":60,"output_tokens":256,
+                       "content_chars":14,"thinking_chars":17}]
+    assert "PRIVATE" not in json.dumps(events)
+
+
+def test_direct_http_error_diagnostic_is_sanitized(tmp_path):
+    p = profile()
+    events = []
+    server = Server()
+    def handle(req):
+        if req.url.path == "/api/chat":
+            return httpx.Response(500,json={"error":"CUDA out of memory: PRIVATE_PATH"})
+        return server.handle(req)
+    backend = OllamaBackend(p,cloud_disabled=True,diagnostic=events.append,
+                           transport=httpx.MockTransport(handle))
+    result = asyncio.run(DirectRunner(backend,operations()).run(claim(tmp_path,p)))
+    assert result.failure_code == "OLLAMA_HTTP_ERROR_CHAT_500"
+    assert events == [{"component":"direct_ollama","endpoint":"CHAT","http_status":500,
+                       "error_category":"memory"}]
+    assert "PRIVATE" not in json.dumps(events)
+
+
+@pytest.mark.parametrize("mode,expected", [("off", False), ("on", True), ("default", None)])
+def test_explicit_thinking_modes_keep_json_and_token_cap(tmp_path, mode, expected):
+    p = profile()
+    server = Server()
+    events = []
+    def handle(req):
+        if req.url.path != "/api/chat":
+            return server.handle(req)
+        body = json.loads(req.content)
+        if expected is None:
+            assert "think" not in body
+        else:
+            assert body["think"] is expected
+        assert body["options"]["num_predict"] == 256
+        assert body["options"]["num_ctx"] == 8192
+        assert body["format"]["additionalProperties"] is False
+        return httpx.Response(200, json=response())
+    backend = OllamaBackend(p, cloud_disabled=True, thinking=mode, diagnostic=events.append,
+                            transport=httpx.MockTransport(handle))
+    result = asyncio.run(DirectRunner(backend, operations()).run(claim(tmp_path, p)))
+    assert result.status == "proposed"
+    assert result.provenance.usage.output_tokens == 12
+    assert events[0]["requested_thinking"] == mode
+    assert b"PRIVATE_REASONING" not in result.canonical_bytes()
+    assert "PRIVATE_REASONING" not in json.dumps(events)

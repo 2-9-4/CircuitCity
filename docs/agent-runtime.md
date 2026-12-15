@@ -50,3 +50,5 @@ CI at the implementation commit: [49081121554](https://github.com/2-9-4/CircuitC
 
 - Original fixture report: `benchmarks/results/pi-nemotron-first-smoke-report.json`, SHA-256 `6d3903718006c83b09302cad673ed35e2032b86c75c57749973cddee6f33ba19`.
 - Installed dependency lockfile: `pi-worker/package-lock.json`, SHA-256 `d79810cabe5d9499fb3db03316226cdc32bbee3f2dce3a65d41c74eaa6c74d50`. Contains 121 dependency entries, all registry.npmjs.org URLs with integrity hashes. Exact uploaded bytes retained. CI uses npm ci --ignore-scripts. The operator's earlier npm audit reported two low-severity vulnerabilities; advisory details were not supplied. No forced dependency upgrades or claim of a clean security audit.
+
+See [qualified profile routing](routing.md) for exact recipes, independent benchmark evidence, bounded escalation and caching.

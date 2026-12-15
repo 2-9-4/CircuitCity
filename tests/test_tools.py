@@ -292,7 +292,7 @@ def test_migration_v2_preserves_state(tmp_path):
                 c.execute(sql)
         c.execute("PRAGMA user_version=2")
         c.execute("INSERT INTO project_meta VALUES('existing','kept')")
-    assert migrate(path, "project") == 3
+    assert migrate(path, "project") == 4
     with sqlite3.connect(path) as c:
         assert c.execute("SELECT value FROM project_meta WHERE key='existing'").fetchone()[0] == "kept"
         assert c.execute("SELECT count(*) FROM tool_sessions").fetchone()[0] == 0

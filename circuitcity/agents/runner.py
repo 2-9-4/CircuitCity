@@ -269,8 +269,10 @@ class DirectRunner:
                                 "INVALID_ASSISTANT_MESSAGE")):
                 return result("failed", code)
             return result("blocked", code)
-        except (ValidationError, ValueError, UnicodeError, OSError):
-            return result("failed", "INVALID_PAYLOAD_OR_IO")
+        except (ValidationError, ValueError, UnicodeError):
+            return result("failed", "INVALID_PAYLOAD")
+        except OSError:
+            return result("blocked", "ATTEMPT_IO_FAILURE")
         finally:
             for pending in (job, stop):
                 if pending is not None and not pending.done():

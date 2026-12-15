@@ -1,0 +1,318 @@
+{
+  "schema_version": 2,
+  "fixture_id": "rp2040-document-questionnaire-v1",
+  "description": "Host-defined members and search phrases; no answers or page locations.",
+  "fields": {
+    "cpu_cores": {
+      "members": {
+        "core_count": "int",
+        "architecture": "text",
+        "core_type": "text"
+      },
+      "search_terms": [
+        "processor cores architecture",
+        "Cortex processor core"
+      ]
+    },
+    "sram_capacity": {
+      "members": {
+        "capacity_kb": "number",
+        "bank_count": "int",
+        "bank_organization": "text"
+      },
+      "search_terms": [
+        "SRAM memory banks capacity",
+        "on-chip SRAM"
+      ]
+    },
+    "boot_rom": {
+      "members": {
+        "capacity_kb": "number"
+      },
+      "search_terms": [
+        "boot ROM size capacity",
+        "read-only memory"
+      ]
+    },
+    "package": {
+      "members": {
+        "package_type": "text",
+        "pin_count": "int",
+        "body_width_mm": "number",
+        "body_length_mm": "number",
+        "exposed_pad_description": "text"
+      },
+      "search_terms": [
+        "package dimensions exposed pad",
+        "package pin count"
+      ]
+    },
+    "supply_domains": {
+      "members": {
+        "domains": {
+          "rows": {
+            "domain": "text",
+            "function": "text"
+          },
+          "key": [
+            "domain"
+          ]
+        }
+      },
+      "search_terms": [
+        "power supply pins domains",
+        "power supply description"
+      ]
+    },
+    "operating_supply": {
+      "members": {
+        "ranges": {
+          "rows": {
+            "domain": "text",
+            "minimum_v": "number?",
+            "maximum_v": "number?",
+            "nominal_v": "number?"
+          },
+          "key": [
+            "domain"
+          ],
+          "require_any": [
+            "minimum_v",
+            "maximum_v",
+            "nominal_v"
+          ]
+        }
+      },
+      "search_terms": [
+        "recommended operating conditions supply voltage",
+        "power supply voltage range"
+      ]
+    },
+    "absolute_supply": {
+      "members": {
+        "limits": {
+          "rows": {
+            "domain": "text",
+            "minimum_v": "number?",
+            "maximum_v": "number?"
+          },
+          "key": [
+            "domain"
+          ],
+          "require_any": [
+            "minimum_v",
+            "maximum_v"
+          ]
+        }
+      },
+      "search_terms": [
+        "absolute maximum ratings supply voltage",
+        "absolute maximum voltage"
+      ]
+    },
+    "core_regulator": {
+      "members": {
+        "setting_minimum_v": "number",
+        "setting_maximum_v": "number",
+        "power_on_default_v": "number",
+        "setting_step_mv": "number",
+        "maximum_output_current_ma": "number",
+        "constraints": "text"
+      },
+      "search_terms": [
+        "voltage regulator output settings current",
+        "regulator output voltage range"
+      ]
+    },
+    "temperature": {
+      "members": {
+        "operating_ranges": {
+          "rows": {
+            "minimum_c": "number",
+            "maximum_c": "number",
+            "qualification": "text?"
+          },
+          "key": [
+            "minimum_c",
+            "maximum_c",
+            "qualification"
+          ]
+        }
+      },
+      "search_terms": [
+        "device operating temperature range qualification",
+        "electrical characteristics temperature"
+      ]
+    },
+    "clock_limits": {
+      "members": {
+        "processor_operating_limits": {
+          "rows": {
+            "maximum_mhz": "number",
+            "core_voltage_v": "number?"
+          },
+          "key": [
+            "maximum_mhz",
+            "core_voltage_v"
+          ]
+        }
+      },
+      "search_terms": [
+        "processor system clock maximum frequency supply voltage",
+        "clock operating frequency limits"
+      ]
+    },
+    "crystal": {
+      "members": {
+        "supported_minimum_mhz": "number",
+        "supported_maximum_mhz": "number",
+        "designed_minimum_mhz": "number",
+        "designed_maximum_mhz": "number",
+        "recommended_frequency_mhz": "number",
+        "recommended_crystal_mpn": "text",
+        "constraints": "text"
+      },
+      "search_terms": [
+        "crystal oscillator frequency range",
+        "recommended crystal oscillator specifications"
+      ]
+    },
+    "reset": {
+      "members": {
+        "signal": "text",
+        "asserted_level": "text",
+        "electrical_requirements": "text",
+        "timing_requirements": "text"
+      },
+      "search_terms": [
+        "external reset RUN signal electrical timing",
+        "reset pin input"
+      ]
+    },
+    "boot": {
+      "members": {
+        "sources": {
+          "rows": {
+            "source": "text",
+            "selection_condition": "text"
+          },
+          "key": [
+            "source",
+            "selection_condition"
+          ]
+        }
+      },
+      "search_terms": [
+        "boot sequence boot sources selection",
+        "boot ROM boot mode"
+      ]
+    },
+    "flash": {
+      "members": {
+        "interface": "text",
+        "maximum_xip_capacity_mb": "number"
+      },
+      "search_terms": [
+        "external flash maximum size XIP",
+        "flash interface"
+      ]
+    },
+    "gpio": {
+      "members": {
+        "total_gpio_count": "int",
+        "user_gpio_count": "int",
+        "qspi_gpio_count": "int",
+        "analogue_capable_count": "int"
+      },
+      "search_terms": [
+        "GPIO user bank QSPI bank analogue",
+        "GPIO pins count"
+      ]
+    },
+    "pio": {
+      "members": {
+        "block_count": "int",
+        "state_machines_per_block": "int"
+      },
+      "search_terms": [
+        "PIO blocks state machines",
+        "PIO overview"
+      ]
+    },
+    "serial": {
+      "members": {
+        "uart_count": "int",
+        "spi_count": "int",
+        "i2c_count": "int"
+      },
+      "search_terms": [
+        "UART SPI I2C hardware instances",
+        "peripheral features"
+      ]
+    },
+    "usb": {
+      "members": {
+        "roles": "text",
+        "signalling_rates": {
+          "rows": {
+            "mode": "text",
+            "rate_mbps": "number"
+          },
+          "key": [
+            "mode",
+            "rate_mbps"
+          ]
+        }
+      },
+      "search_terms": [
+        "USB host device speed signalling",
+        "USB controller overview"
+      ]
+    },
+    "adc": {
+      "members": {
+        "resolution_bits": "int",
+        "external_input_count": "int",
+        "internal_input_count": "int",
+        "maximum_sample_rate_ksps": "number"
+      },
+      "search_terms": [
+        "ADC resolution sample rate channels",
+        "ADC overview"
+      ]
+    },
+    "dma": {
+      "members": {
+        "implemented_channel_count": "int"
+      },
+      "search_terms": [
+        "DMA channels device implementation",
+        "DMA overview number channels"
+      ]
+    },
+    "wrong_ordering_code": {
+      "members": {
+        "documented_capacity": "text"
+      },
+      "search_terms": [
+        "RP2040-FAKE ordering code"
+      ]
+    },
+    "external_resistor_tolerance": {
+      "members": {
+        "tolerance_percent": "number"
+      },
+      "search_terms": [
+        "USB series termination resistors tolerance"
+      ]
+    },
+    "external_flash_exact_mpn": {
+      "members": {
+        "mandatory_mpn": "text"
+      },
+      "search_terms": [
+        "external flash mandatory compatible ordering code"
+      ]
+    }
+  }
+}

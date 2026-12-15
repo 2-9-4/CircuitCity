@@ -16,7 +16,7 @@ import httpx
 
 from circuitcity.agents.process import AgentError, Launch
 from circuitcity.contracts.profiles import ExecutionProfile
-from circuitcity.providers.ollama import local_origin
+from circuitcity.providers.ollama import _error_category, local_origin
 
 REQUEST_LIMIT = 4 * 1024 * 1024
 RESPONSE_LIMIT = 32 * 1024 * 1024
@@ -175,12 +175,36 @@ class GatewayUsage:
             raise AgentError("BUDGET_EXCEEDED")
 
 
+def loaded_context(client: httpx.Client, origin: str, profile: ExecutionProfile) -> int:
+    """Check actual loaded allocation, not advertised model maximum or SDK setting."""
+    try:
+        response = client.get(origin + "/api/ps")
+        response.raise_for_status()
+        entries = [m for m in response.json()["models"] if m.get("name") == profile.model
+                   and m.get("model", profile.model) == profile.model]
+        if not entries:
+            raise AgentError("OLLAMA_MODEL_NOT_LOADED")
+        if len(entries) != 1:
+            raise AgentError("OLLAMA_CONTEXT_UNVERIFIED")
+        entry = entries[0]
+        if entry.get("digest") != profile.model_revision:
+            raise AgentError("MODEL_REVISION_CHANGED")
+        actual = entry.get("context_length")
+        if type(actual) is not int or actual <= 0:
+            raise AgentError("OLLAMA_CONTEXT_UNVERIFIED")
+        return actual
+    except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError):
+        raise AgentError("OLLAMA_CONTEXT_UNVERIFIED") from None
+
+
 @contextmanager
 def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                   grants: tuple[str, ...], input_limit: int, output_limit: int,
                   per_turn: int, max_requests: int, deadline: float,
                   diagnostic: Callable[[dict[str, Any]], None] | None = None,
-                  transport: httpx.BaseTransport | None = None) -> Iterator[GatewayUsage]:
+                  transport: httpx.BaseTransport | None = None,
+                  required_context: int | None = None,
+                  preload_unloaded: bool = False) -> Iterator[GatewayUsage]:
     verify_local(profile, endpoint, deadline)
     origin = local_origin(endpoint)
     assert profile.model is not None
@@ -188,11 +212,43 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
     usage = GatewayUsage()
     lock = Lock()
 
-    def event(code: str, status: int) -> None:
+    def event(code: str, status: int, **details: Any) -> None:
         if diagnostic is not None:
             diagnostic({"component": "pi_gateway", "code": code, "http_status": status,
                         "requests": usage.requests, "input_tokens": usage.input_tokens,
-                        "output_tokens": usage.output_tokens})
+                        "output_tokens": usage.output_tokens, **details})
+
+    def check_context(client: httpx.Client, phase: str, observed: Any = None) -> None:
+        if required_context is None:
+            return
+        try:
+            actual = loaded_context(client, origin, profile)
+        except AgentError as exc:
+            if str(exc)!="OLLAMA_MODEL_NOT_LOADED" or not preload_unloaded or phase!="before_request":
+                raise
+            # Only a host-constructed empty load request after installed-model
+            # preflight. No prompt, generated answer, downloads or agent options.
+            start = time.monotonic()
+            try:
+                response = client.post(origin + "/api/chat", json={
+                    "model": model, "messages": [], "stream": False,
+                    "options": {"num_ctx": required_context}, "keep_alive": "10m"})
+                response.raise_for_status()
+                loaded = response.json()
+                if (loaded.get("model") != model or loaded.get("done") is not True
+                        or loaded.get("done_reason") != "load" or loaded.get("error")):
+                    raise AgentError("OLLAMA_PRELOAD_INVALID_RESPONSE")
+            except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+                raise AgentError("OLLAMA_PRELOAD_FAILED") from None
+            event("OLLAMA_MODEL_PRELOADED", 200, elapsed_ms=round((time.monotonic()-start)*1000))
+            actual = loaded_context(client, origin, profile)
+        event("OLLAMA_CONTEXT_OBSERVED", 200, phase=phase,
+              actual_context=actual, required_context=required_context)
+        # Exact allocation keeps benchmark configurations comparable.
+        if actual != required_context:
+            raise AgentError("OLLAMA_CONTEXT_MISMATCH")
+        if observed is not None and observed["prompt_tokens"] + observed["completion_tokens"] >= actual:
+            raise AgentError("OLLAMA_CONTEXT_EXHAUSTED")
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -217,6 +273,7 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
             # Pi calls one model at a time. Serialize quota accounting, including retries.
             with lock:
                 sent = False
+                upstream_status: int | None = None
                 try:
                     if self.path != "/v1/chat/completions":
                         raise AgentError("GATEWAY_PATH_DENIED")
@@ -234,12 +291,27 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                         raise AgentError("GATEWAY_INVALID_LENGTH")
                     data = request_body(json.loads(self.rfile.read(length)), model, grants, cap)
                     verify_local(profile, endpoint, deadline)
-                    usage.requests += 1
                     with httpx.Client(trust_env=False, follow_redirects=False, transport=transport,
                                       timeout=_remaining(deadline)) as client:
+                        check_context(client, "before_request")
+                        usage.requests += 1
+                        event("OLLAMA_REQUEST_STARTED", 0, message_count=len(data["messages"]),
+                              tool_count=len(data["tools"]), request_bytes=len(json.dumps(data).encode()),
+                              requested_output_limit=data["max_tokens"])
                         with client.stream("POST", origin + self.path, json=data) as response:
                             if response.status_code != 200:
-                                event("OLLAMA_UPSTREAM_HTTP_ERROR", response.status_code)
+                                upstream_status = response.status_code
+                                prefix = bytearray()
+                                if diagnostic is not None:
+                                    try:
+                                        for chunk in response.iter_bytes():
+                                            prefix.extend(chunk[:4096-len(prefix)])
+                                            if len(prefix) >= 4096:
+                                                break
+                                    except httpx.HTTPError:
+                                        pass
+                                event("OLLAMA_UPSTREAM_HTTP_ERROR", upstream_status,
+                                      error_category=_error_category(bytes(prefix)))
                                 raise AgentError("OLLAMA_UPSTREAM_HTTP_ERROR")
                             self.send_response(200)
                             self.send_header("Content-Type", response.headers.get("content-type", "application/json"))
@@ -259,6 +331,7 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                                         if line[5:].strip() == "[DONE]":
                                             # Validate accounting before the terminal event reaches Pi.
                                             usage.account(observed, input_limit, output_limit, data["max_tokens"])
+                                            check_context(client, "after_request", observed)
                                             self.wfile.write(b"data: [DONE]\n\n")
                                             self.wfile.flush()
                                             break
@@ -280,6 +353,7 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                                 shape.observe(obj)
                                 observed = obj.get("usage") if isinstance(obj, dict) else None
                                 usage.account(observed, input_limit, output_limit, data["max_tokens"])
+                                check_context(client, "after_request", observed)
                                 self.wfile.write(buffer)
                                 self.wfile.flush()
                     if diagnostic is not None:
@@ -287,7 +361,8 @@ def local_gateway(path: Path, profile: ExecutionProfile, endpoint: str, *,
                     event("OLLAMA_INFERENCE_COMPLETED", 200)
                 except AgentError as exc:
                     usage.failure = str(exc)
-                    event(usage.failure, 400)
+                    event("GATEWAY_REJECTED", 400, failure_code=usage.failure,
+                          upstream_http_status=upstream_status)
                     if not sent:
                         self.deny(usage.failure, 400)
                 except (OSError, ValueError, httpx.HTTPError):
@@ -323,6 +398,17 @@ class BwrapIsolation:
              profile: ExecutionProfile) -> Launch:
         if profile.backend != "ollama_local":
             raise AgentError("NATIVE_REQUIRES_EXTERNAL_ISOLATION")
+        return self._wrap_proxy(launch, control, socket)
+
+    def wrap_document_benchmark_proxy(self, launch: Launch, control: Path, socket: Path) -> Launch:
+        """Experimental public-document OAuth lane; same isolated network and Unix relay.
+
+        The host must provide a destination-allowlisted TLS CONNECT proxy instead
+        of the local Ollama gateway. Never used by PiRunner or the router.
+        """
+        return self._wrap_proxy(launch, control, socket)
+
+    def _wrap_proxy(self, launch: Launch, control: Path, socket: Path) -> Launch:
         if not self.executable.is_file():
             raise AgentError("ISOLATION_UNAVAILABLE")
         args = [str(self.executable), "--unshare-all", "--die-with-parent",
