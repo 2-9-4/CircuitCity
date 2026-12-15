@@ -535,3 +535,24 @@ queries and delivered passages appear in the deferred-finish trace.
 The model can submit from these spans or continue navigation; a second
 finish still permits abstention. No previous answer values, gold source
 locations or semantic acceptance decisions enter this recovery stage.
+
+
+### Independent semantic verification benchmark
+
+Run `python -m benchmarks.run_document_eval_verify` using the same pinned
+Ollama model digest/version and explicit cloud-disabled confirmation as
+the unified runner. This is a separate development benchmark, not an
+automatic gate on extraction. Each request starts from a fresh context
+containing only the part, exact property, candidate claim, and evidence.
+The 40 curated cases are balanced (20 supported and 20 unsupported):
+28 from observed RP2040 excerpts with manually constructed contrast claims
+and 12 fictional-device cases. The latter test analogous failure modes
+without reliance on memorized RP2040 specifications; neither group is a
+true held-out production qualification set. Expected labels, case IDs and
+other paired examples are never provided to the model. The report records
+accuracy, false accepts, false rejects, abstentions, failures, timing and
+usage, separately by suite. All evidence and gold labels are inspectable
+in the fixture. Runs checkpoint per case and fingerprint the fixture,
+model, script, backend and settings. No PDF conversion or cloud access is
+needed. A verified citation is still not proof of document completeness
+or real-world applicability.

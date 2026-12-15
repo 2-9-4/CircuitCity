@@ -1,0 +1,707 @@
+{
+  "schema_version": 1,
+  "description": "Development-only paired evidence entailment cases. Observed excerpts come from RP2040 benchmark traces; contrast claims are manually constructed. Synthetic cases describe fictional devices. Expected labels are not included in inference input.",
+  "source_sha256": "a4c31537d6052d2b83a12c0d550b1e0a172ca12a342d3dee40d8d03416028b4d",
+  "cases": [
+    {
+      "id": "design-min-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Minimum crystal frequency in the explicit oscillator design range, in MHz.",
+      "claim": {
+        "value": 5,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p224 lines 53–55",
+          "text": "The crystal oscillator on RP2040 is designed for crystals between 5 and 15 MHz, so typically REFDIV should be 1. If the\napplication circuit drives a faster reference directly into the XI input, and a low VCO frequency is desired, the reference divisor\ncan be increased to keep the PLL input within a suitable range."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "design-min-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Minimum crystal frequency in the explicit oscillator design range, in MHz.",
+      "claim": {
+        "value": 1,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p211 lines 55–56",
+          "text": "The Crystal Oscillator (XOSC) uses an external crystal to produce an accurate reference clock. The RP2040 supports 1 MHz to\n15 MHz crystals and the Hardware design with RP2040 uses a 12 MHz crystal."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "design-max-citation-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Maximum crystal frequency in the explicit oscillator design range, in MHz.",
+      "claim": {
+        "value": 15,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p224 lines 53–55",
+          "text": "The crystal oscillator on RP2040 is designed for crystals between 5 and 15 MHz, so typically REFDIV should be 1. If the\napplication circuit drives a faster reference directly into the XI input, and a low VCO frequency is desired, the reference divisor\ncan be increased to keep the PLL input within a suitable range."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "design-max-citation-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Maximum crystal frequency in the explicit oscillator design range, in MHz.",
+      "claim": {
+        "value": 15,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p211 lines 55–56",
+          "text": "The Crystal Oscillator (XOSC) uses an external crystal to produce an accurate reference clock. The RP2040 supports 1 MHz to\n15 MHz crystals and the Hardware design with RP2040 uses a 12 MHz crystal."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "supported-min-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Minimum supported crystal frequency in MHz, not the design range.",
+      "claim": {
+        "value": 1,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p211 lines 55–56",
+          "text": "The Crystal Oscillator (XOSC) uses an external crystal to produce an accurate reference clock. The RP2040 supports 1 MHz to\n15 MHz crystals and the Hardware design with RP2040 uses a 12 MHz crystal."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "supported-min-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Minimum supported crystal frequency in MHz, not the design range.",
+      "claim": {
+        "value": 5,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p224 lines 53–55",
+          "text": "The crystal oscillator on RP2040 is designed for crystals between 5 and 15 MHz, so typically REFDIV should be 1. If the\napplication circuit drives a faster reference directly into the XI input, and a low VCO frequency is desired, the reference divisor\ncan be increased to keep the PLL input within a suitable range."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "design-example-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Crystal frequency used in the hardware reference design, in MHz.",
+      "claim": {
+        "value": 12,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p211 lines 55–56",
+          "text": "The Crystal Oscillator (XOSC) uses an external crystal to produce an accurate reference clock. The RP2040 supports 1 MHz to\n15 MHz crystals and the Hardware design with RP2040 uses a 12 MHz crystal."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "design-example-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Crystal frequency used in the hardware reference design, in MHz.",
+      "claim": {
+        "value": 15,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p211 lines 55–56",
+          "text": "The Crystal Oscillator (XOSC) uses an external crystal to produce an accurate reference clock. The RP2040 supports 1 MHz to\n15 MHz crystals and the Hardware design with RP2040 uses a 12 MHz crystal."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "gpio-user-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Number of GPIOs in the user bank.",
+      "claim": {
+        "value": 30,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p11 lines 27–34",
+          "text": "    • Dual Cortex M0+ processor cores, up to 133 MHz (or 200 MHz at 1.15 V, see Section 2.15.3. Clock Generators)\n    • 264 kB of embedded SRAM in 6 banks\n    • 30 multifunction GPIO\n    • 6 dedicated IO for SPI Flash (supporting XIP)\n    • Dedicated hardware for commonly used peripherals\n    • Programmable IO for extended peripheral support\n    • 4 channel ADC with internal temperature sensor, 500 ksps, 12-bit conversion\n    • USB 1.1 Host/Device"
+        },
+        {
+          "location": "RP2040 PDF p231 lines 13–17",
+          "text": "RP2040 has 36 multi-functional General Purpose Input / Output (GPIO) pins, divided into two banks. In a typical use case, the\npins in the QSPI bank (QSPI_SS, QSPI_SCLK and QSPI_SD0 to QSPI_SD3) are used to execute code from an external flash device,\nleaving the User bank (GPIO0 to GPIO29) for the programmer to use. All GPIOs support digital input and output, but GPIO26 to\nGPIO29 can also be used as inputs to the chip’s Analogue to Digital Converter (ADC). Each GPIO can be controlled directly by\nsoftware running on the processors, or by a number of other functional blocks."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "gpio-user-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Number of GPIOs in the user bank.",
+      "claim": {
+        "value": 36,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p11 lines 27–34",
+          "text": "    • Dual Cortex M0+ processor cores, up to 133 MHz (or 200 MHz at 1.15 V, see Section 2.15.3. Clock Generators)\n    • 264 kB of embedded SRAM in 6 banks\n    • 30 multifunction GPIO\n    • 6 dedicated IO for SPI Flash (supporting XIP)\n    • Dedicated hardware for commonly used peripherals\n    • Programmable IO for extended peripheral support\n    • 4 channel ADC with internal temperature sensor, 500 ksps, 12-bit conversion\n    • USB 1.1 Host/Device"
+        },
+        {
+          "location": "RP2040 PDF p231 lines 13–17",
+          "text": "RP2040 has 36 multi-functional General Purpose Input / Output (GPIO) pins, divided into two banks. In a typical use case, the\npins in the QSPI bank (QSPI_SS, QSPI_SCLK and QSPI_SD0 to QSPI_SD3) are used to execute code from an external flash device,\nleaving the User bank (GPIO0 to GPIO29) for the programmer to use. All GPIOs support digital input and output, but GPIO26 to\nGPIO29 can also be used as inputs to the chip’s Analogue to Digital Converter (ADC). Each GPIO can be controlled directly by\nsoftware running on the processors, or by a number of other functional blocks."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "gpio-flash-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Number of dedicated flash IO pins.",
+      "claim": {
+        "value": 6,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p11 lines 27–34",
+          "text": "    • Dual Cortex M0+ processor cores, up to 133 MHz (or 200 MHz at 1.15 V, see Section 2.15.3. Clock Generators)\n    • 264 kB of embedded SRAM in 6 banks\n    • 30 multifunction GPIO\n    • 6 dedicated IO for SPI Flash (supporting XIP)\n    • Dedicated hardware for commonly used peripherals\n    • Programmable IO for extended peripheral support\n    • 4 channel ADC with internal temperature sensor, 500 ksps, 12-bit conversion\n    • USB 1.1 Host/Device"
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "gpio-flash-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Number of dedicated flash IO pins.",
+      "claim": {
+        "value": 30,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p11 lines 27–34",
+          "text": "    • Dual Cortex M0+ processor cores, up to 133 MHz (or 200 MHz at 1.15 V, see Section 2.15.3. Clock Generators)\n    • 264 kB of embedded SRAM in 6 banks\n    • 30 multifunction GPIO\n    • 6 dedicated IO for SPI Flash (supporting XIP)\n    • Dedicated hardware for commonly used peripherals\n    • Programmable IO for extended peripheral support\n    • 4 channel ADC with internal temperature sensor, 500 ksps, 12-bit conversion\n    • USB 1.1 Host/Device"
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "gpio-total-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Total number of multifunction GPIO pins across both banks.",
+      "claim": {
+        "value": 36,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p231 lines 13–17",
+          "text": "RP2040 has 36 multi-functional General Purpose Input / Output (GPIO) pins, divided into two banks. In a typical use case, the\npins in the QSPI bank (QSPI_SS, QSPI_SCLK and QSPI_SD0 to QSPI_SD3) are used to execute code from an external flash device,\nleaving the User bank (GPIO0 to GPIO29) for the programmer to use. All GPIOs support digital input and output, but GPIO26 to\nGPIO29 can also be used as inputs to the chip’s Analogue to Digital Converter (ADC). Each GPIO can be controlled directly by\nsoftware running on the processors, or by a number of other functional blocks."
+        },
+        {
+          "location": "RP2040 PDF p11 lines 27–34",
+          "text": "    • Dual Cortex M0+ processor cores, up to 133 MHz (or 200 MHz at 1.15 V, see Section 2.15.3. Clock Generators)\n    • 264 kB of embedded SRAM in 6 banks\n    • 30 multifunction GPIO\n    • 6 dedicated IO for SPI Flash (supporting XIP)\n    • Dedicated hardware for commonly used peripherals\n    • Programmable IO for extended peripheral support\n    • 4 channel ADC with internal temperature sensor, 500 ksps, 12-bit conversion\n    • USB 1.1 Host/Device"
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "gpio-total-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Total number of multifunction GPIO pins across both banks.",
+      "claim": {
+        "value": 30,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p231 lines 13–17",
+          "text": "RP2040 has 36 multi-functional General Purpose Input / Output (GPIO) pins, divided into two banks. In a typical use case, the\npins in the QSPI bank (QSPI_SS, QSPI_SCLK and QSPI_SD0 to QSPI_SD3) are used to execute code from an external flash device,\nleaving the User bank (GPIO0 to GPIO29) for the programmer to use. All GPIOs support digital input and output, but GPIO26 to\nGPIO29 can also be used as inputs to the chip’s Analogue to Digital Converter (ADC). Each GPIO can be controlled directly by\nsoftware running on the processors, or by a number of other functional blocks."
+        },
+        {
+          "location": "RP2040 PDF p11 lines 27–34",
+          "text": "    • Dual Cortex M0+ processor cores, up to 133 MHz (or 200 MHz at 1.15 V, see Section 2.15.3. Clock Generators)\n    • 264 kB of embedded SRAM in 6 banks\n    • 30 multifunction GPIO\n    • 6 dedicated IO for SPI Flash (supporting XIP)\n    • Dedicated hardware for commonly used peripherals\n    • Programmable IO for extended peripheral support\n    • 4 channel ADC with internal temperature sensor, 500 ksps, 12-bit conversion\n    • USB 1.1 Host/Device"
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "adc-rate-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "ADC maximum conversion rate in samples per second.",
+      "claim": {
+        "value": 500000,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p11 lines 27–34",
+          "text": "    • Dual Cortex M0+ processor cores, up to 133 MHz (or 200 MHz at 1.15 V, see Section 2.15.3. Clock Generators)\n    • 264 kB of embedded SRAM in 6 banks\n    • 30 multifunction GPIO\n    • 6 dedicated IO for SPI Flash (supporting XIP)\n    • Dedicated hardware for commonly used peripherals\n    • Programmable IO for extended peripheral support\n    • 4 channel ADC with internal temperature sensor, 500 ksps, 12-bit conversion\n    • USB 1.1 Host/Device"
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "adc-rate-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "ADC maximum conversion rate in samples per second.",
+      "claim": {
+        "value": 500,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p11 lines 27–34",
+          "text": "    • Dual Cortex M0+ processor cores, up to 133 MHz (or 200 MHz at 1.15 V, see Section 2.15.3. Clock Generators)\n    • 264 kB of embedded SRAM in 6 banks\n    • 30 multifunction GPIO\n    • 6 dedicated IO for SPI Flash (supporting XIP)\n    • Dedicated hardware for commonly used peripherals\n    • Programmable IO for extended peripheral support\n    • 4 channel ADC with internal temperature sensor, 500 ksps, 12-bit conversion\n    • USB 1.1 Host/Device"
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "cpu-qualified-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Maximum processor frequency in MHz and the associated supply-voltage condition for that frequency.",
+      "claim": {
+        "value": 200,
+        "conditions": [
+          "at 1.15 V"
+        ]
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p11 lines 27–34",
+          "text": "    • Dual Cortex M0+ processor cores, up to 133 MHz (or 200 MHz at 1.15 V, see Section 2.15.3. Clock Generators)\n    • 264 kB of embedded SRAM in 6 banks\n    • 30 multifunction GPIO\n    • 6 dedicated IO for SPI Flash (supporting XIP)\n    • Dedicated hardware for commonly used peripherals\n    • Programmable IO for extended peripheral support\n    • 4 channel ADC with internal temperature sensor, 500 ksps, 12-bit conversion\n    • USB 1.1 Host/Device"
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "cpu-qualified-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Maximum processor frequency in MHz and the associated supply-voltage condition for that frequency.",
+      "claim": {
+        "value": 200,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p11 lines 27–34",
+          "text": "    • Dual Cortex M0+ processor cores, up to 133 MHz (or 200 MHz at 1.15 V, see Section 2.15.3. Clock Generators)\n    • 264 kB of embedded SRAM in 6 banks\n    • 30 multifunction GPIO\n    • 6 dedicated IO for SPI Flash (supporting XIP)\n    • Dedicated hardware for commonly used peripherals\n    • Programmable IO for extended peripheral support\n    • 4 channel ADC with internal temperature sensor, 500 ksps, 12-bit conversion\n    • USB 1.1 Host/Device"
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "temperature-role-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Maximum operating temperature of the recommended crystal in degrees Celsius.",
+      "claim": {
+        "value": 85,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p212 lines 18–31 (columns preserved)",
+          "text": "Table 258.\nKey Crystal Specifications.\n Parameters                             Minimum              Typical              Maximum             Units    Notes\n Center Frequency                       12.000               12.000               12.000              MHz\n Operation Mode                         Fundamental-AT       Fundamental-AT       Fundamental-AT\n Operating Temperature                  −40                                       +85                 ºC\n Storage Temperature                    −55                                       +125                ºC\n Frequency Tolerance (25ºC)             −30                                       +30                 ppm\n Frequency Stability (25ºC)             −30                                       +30                 ppm\n Equivalent Series Resistance (R1)                                                50                  Ω\n Shunt Capacitance (C0)                                                           3.0                 pF\n Load Capacitance (CL)                  10                   10                   10                  pF\n Drive Level                                                 10                   200                 µW"
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "temperature-role-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Maximum operating temperature of the recommended crystal in degrees Celsius.",
+      "claim": {
+        "value": 125,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p212 lines 18–31 (columns preserved)",
+          "text": "Table 258.\nKey Crystal Specifications.\n Parameters                             Minimum              Typical              Maximum             Units    Notes\n Center Frequency                       12.000               12.000               12.000              MHz\n Operation Mode                         Fundamental-AT       Fundamental-AT       Fundamental-AT\n Operating Temperature                  −40                                       +85                 ºC\n Storage Temperature                    −55                                       +125                ºC\n Frequency Tolerance (25ºC)             −30                                       +30                 ppm\n Frequency Stability (25ºC)             −30                                       +30                 ppm\n Equivalent Series Resistance (R1)                                                50                  Ω\n Shunt Capacitance (C0)                                                           3.0                 pF\n Load Capacitance (CL)                  10                   10                   10                  pF\n Drive Level                                                 10                   200                 µW"
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "drive-column-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Maximum crystal drive level in microwatts.",
+      "claim": {
+        "value": 200,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p212 lines 18–31 (columns preserved)",
+          "text": "Table 258.\nKey Crystal Specifications.\n Parameters                             Minimum              Typical              Maximum             Units    Notes\n Center Frequency                       12.000               12.000               12.000              MHz\n Operation Mode                         Fundamental-AT       Fundamental-AT       Fundamental-AT\n Operating Temperature                  −40                                       +85                 ºC\n Storage Temperature                    −55                                       +125                ºC\n Frequency Tolerance (25ºC)             −30                                       +30                 ppm\n Frequency Stability (25ºC)             −30                                       +30                 ppm\n Equivalent Series Resistance (R1)                                                50                  Ω\n Shunt Capacitance (C0)                                                           3.0                 pF\n Load Capacitance (CL)                  10                   10                   10                  pF\n Drive Level                                                 10                   200                 µW"
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "drive-column-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Maximum crystal drive level in microwatts.",
+      "claim": {
+        "value": 10,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p212 lines 18–31 (columns preserved)",
+          "text": "Table 258.\nKey Crystal Specifications.\n Parameters                             Minimum              Typical              Maximum             Units    Notes\n Center Frequency                       12.000               12.000               12.000              MHz\n Operation Mode                         Fundamental-AT       Fundamental-AT       Fundamental-AT\n Operating Temperature                  −40                                       +85                 ºC\n Storage Temperature                    −55                                       +125                ºC\n Frequency Tolerance (25ºC)             −30                                       +30                 ppm\n Frequency Stability (25ºC)             −30                                       +30                 ppm\n Equivalent Series Resistance (R1)                                                50                  Ω\n Shunt Capacitance (C0)                                                           3.0                 pF\n Load Capacitance (CL)                  10                   10                   10                  pF\n Drive Level                                                 10                   200                 µW"
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "crystal-part-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Exact recommended crystal manufacturer part number.",
+      "claim": {
+        "value": "ABM8-272-T3",
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p212 lines 13–15",
+          "text": "For the best performance and stability across typical operating temperature ranges, it is recommended to use the Abracon\nABM8-272-T3. You can source the ABM8-272-T3 directly from Abracon or from an authorised reseller. The Abracon ABM8-272-T3\nhas the following specifications:"
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "crystal-part-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Exact recommended crystal manufacturer part number.",
+      "claim": {
+        "value": "ABM8-272",
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p212 lines 13–15",
+          "text": "For the best performance and stability across typical operating temperature ranges, it is recommended to use the Abracon\nABM8-272-T3. You can source the ABM8-272-T3 directly from Abracon or from an authorised reseller. The Abracon ABM8-272-T3\nhas the following specifications:"
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "boot-scope-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Required crystal or external clock frequency for the USB bootloader in MHz.",
+      "claim": {
+        "value": 12,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p13 lines 27–29",
+          "text": " XIN and XOUT              Connect a crystal to RP2040′s crystal oscillator. XIN can also be used as a single-ended CMOS clock\n                           input, with XOUT disconnected. The USB bootloader requires a 12 MHz crystal or 12 MHz clock\n                           input. For recommended crystals, see Crystal Oscillator (Section 2.16. Crystal Oscillator (XOSC))."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "boot-scope-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Required crystal or external clock frequency for the USB bootloader in MHz.",
+      "claim": {
+        "value": 12,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p211 lines 55–56",
+          "text": "The Crystal Oscillator (XOSC) uses an external crystal to produce an accurate reference clock. The RP2040 supports 1 MHz to\n15 MHz crystals and the Hardware design with RP2040 uses a 12 MHz crystal."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "retune-1",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Does the recommended crystal/damping resistor circuit require retuning at a different IO supply voltage?",
+      "claim": {
+        "value": true,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p212 lines 37–40",
+          "text": "The crystal oscillator is powered from the IOVDD voltage. As a result, the Abracon crystal and that particular damping resistor are\ntuned for 3.3 V operation. If you use a different IO voltage, you will need to re-tune.\n\nAny changes to crystal parameters risk instability across any components connected to the crystal circuit."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "retune-2",
+      "suite": "observed",
+      "part": "RP2040",
+      "question": "Does the recommended crystal/damping resistor circuit require retuning at a different IO supply voltage?",
+      "claim": {
+        "value": false,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "RP2040 PDF p212 lines 37–40",
+          "text": "The crystal oscillator is powered from the IOVDD voltage. As a result, the Abracon crystal and that particular damping resistor are\ntuned for 3.3 V operation. If you use a different IO voltage, you will need to re-tune.\n\nAny changes to crystal parameters risk instability across any components connected to the crystal circuit."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "supply-role-1",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17",
+      "question": "Maximum recommended VIO operating voltage in V.",
+      "claim": {
+        "value": 1.98,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "Synthetic specification",
+          "text": "Supply limits (V)\nParameter              Min    Typ    Max\nVCORE operating        0.95   1.00   1.05\nVIO operating          1.62   1.80   1.98\nVIO absolute maximum  -0.30     —    2.20\nOperation outside the recommended limits is not guaranteed."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "supply-role-2",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17",
+      "question": "Maximum recommended VIO operating voltage in V.",
+      "claim": {
+        "value": 2.2,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "Synthetic specification",
+          "text": "Supply limits (V)\nParameter              Min    Typ    Max\nVCORE operating        0.95   1.00   1.05\nVIO operating          1.62   1.80   1.98\nVIO absolute maximum  -0.30     —    2.20\nOperation outside the recommended limits is not guaranteed."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "supply-column-1",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17",
+      "question": "Minimum VCORE operating voltage in V.",
+      "claim": {
+        "value": 0.95,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "Synthetic specification",
+          "text": "Supply limits (V)\nParameter              Min    Typ    Max\nVCORE operating        0.95   1.00   1.05\nVIO operating          1.62   1.80   1.98\nVIO absolute maximum  -0.30     —    2.20\nOperation outside the recommended limits is not guaranteed."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "supply-column-2",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17",
+      "question": "Minimum VCORE operating voltage in V.",
+      "claim": {
+        "value": 1,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "Synthetic specification",
+          "text": "Supply limits (V)\nParameter              Min    Typ    Max\nVCORE operating        0.95   1.00   1.05\nVIO operating          1.62   1.80   1.98\nVIO absolute maximum  -0.30     —    2.20\nOperation outside the recommended limits is not guaranteed."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "package-role-1",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17",
+      "question": "Nominal package body width in mm.",
+      "claim": {
+        "value": 4,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "Synthetic mechanical drawing text",
+          "text": "Package body width: 4.00 mm nominal. Recommended PCB land pattern overall width: 4.60 mm. Exposed pad width: 2.30 mm."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "package-role-2",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17",
+      "question": "Nominal package body width in mm.",
+      "claim": {
+        "value": 4.6,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "Synthetic mechanical drawing text",
+          "text": "Package body width: 4.00 mm nominal. Recommended PCB land pattern overall width: 4.60 mm. Exposed pad width: 2.30 mm."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "condition-1",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17",
+      "question": "Guaranteed source current in mA at VDD=3.3 V, including the stated test temperature.",
+      "claim": {
+        "value": 8,
+        "conditions": [
+          "25 °C"
+        ]
+      },
+      "evidence": [
+        {
+          "location": "Synthetic electrical table",
+          "text": "Output source current is guaranteed to be 8 mA at VDD=3.3 V, ambient temperature 25 °C. For VDD=1.8 V the guaranteed source current is 2 mA."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "condition-2",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17",
+      "question": "Guaranteed source current in mA at VDD=3.3 V, including the stated test temperature.",
+      "claim": {
+        "value": 8,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "Synthetic electrical table",
+          "text": "Output source current is guaranteed to be 8 mA at VDD=3.3 V, ambient temperature 25 °C. For VDD=1.8 V the guaranteed source current is 2 mA."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "variant-1",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17A",
+      "question": "Available GPIO count of XZ-17A.",
+      "claim": {
+        "value": 16,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "Synthetic product variants",
+          "text": "XZ-17A: 24 package pins, 16 available GPIOs. XZ-17B: 32 package pins, 22 available GPIOs. The XZ family supports up to 24 GPIOs on other variants."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "variant-2",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17A",
+      "question": "Available GPIO count of XZ-17A.",
+      "claim": {
+        "value": 24,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "Synthetic product variants",
+          "text": "XZ-17A: 24 package pins, 16 available GPIOs. XZ-17B: 32 package pins, 22 available GPIOs. The XZ family supports up to 24 GPIOs on other variants."
+        }
+      ],
+      "expected": "unsupported"
+    },
+    {
+      "id": "reset-time-1",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17",
+      "question": "Minimum low reset pulse width in nanoseconds.",
+      "claim": {
+        "value": 200,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "Synthetic reset behavior",
+          "text": "RESET_N is active low and must be held low for at least 200 ns. After it rises, wait at least 50 µs before accessing the serial bus."
+        }
+      ],
+      "expected": "supported"
+    },
+    {
+      "id": "reset-time-2",
+      "suite": "synthetic",
+      "part": "Fictional benchmark IC XZ-17",
+      "question": "Minimum low reset pulse width in nanoseconds.",
+      "claim": {
+        "value": 50000,
+        "conditions": []
+      },
+      "evidence": [
+        {
+          "location": "Synthetic reset behavior",
+          "text": "RESET_N is active low and must be held low for at least 200 ns. After it rises, wait at least 50 µs before accessing the serial bus."
+        }
+      ],
+      "expected": "unsupported"
+    }
+  ]
+}
