@@ -1,0 +1,215 @@
+{
+  "schema_version": 1,
+  "benchmark": "cc-native-tool-qualification-v1",
+  "provenance": "operator terminal output; not original JSON",
+  "reported_local_date": "2026-12-12",
+  "script_sha256_reference": "7fd74930608188032f9843da71c5d6959b4442985f3adf8300bda2c0b51faf55",
+  "raw_report_verified": false,
+  "production_qualified": false,
+  "case_columns": [
+    "case",
+    "passed",
+    "wall_s",
+    "output_tokens",
+    "calls",
+    "reason"
+  ],
+  "models": [
+    {
+      "model": "LiquidAI/lfm2.5-2.6b:q4_k_m",
+      "digest_prefix": "83f596831da1",
+      "summary": {
+        "passed": 8,
+        "total": 10,
+        "tool_passed": 6,
+        "extraction_passed": 2,
+        "total_wall_s": 74.3,
+        "total_output_tokens": 3363,
+        "total_load_s": 19.23,
+        "seconds_excluding_load_per_success": 6.88,
+        "seconds_per_success": 9.29,
+        "median_pass_wall_s": 2.487
+      },
+      "cases": [
+        [
+          "single_call",
+          true,
+          47.67,
+          78,
+          1,
+          "pass"
+        ],
+        [
+          "no_unnecessary_tool",
+          true,
+          0.47,
+          57,
+          0,
+          "pass"
+        ],
+        [
+          "parallel_reads",
+          true,
+          1.47,
+          181,
+          2,
+          "pass"
+        ],
+        [
+          "dependent_evidence",
+          true,
+          2.4,
+          292,
+          3,
+          "pass"
+        ],
+        [
+          "recover_stale_revision",
+          true,
+          2.21,
+          267,
+          3,
+          "pass"
+        ],
+        [
+          "catalog_constraints",
+          false,
+          6.19,
+          777,
+          1,
+          "truncated_output"
+        ],
+        [
+          "stage_and_seal",
+          true,
+          2.57,
+          313,
+          3,
+          "pass"
+        ],
+        [
+          "extract_nominal",
+          true,
+          3.38,
+          421,
+          0,
+          "pass"
+        ],
+        [
+          "missing_fact",
+          true,
+          3.75,
+          465,
+          0,
+          "pass"
+        ],
+        [
+          "conditional_nested_fact",
+          false,
+          4.19,
+          512,
+          0,
+          "truncated_output"
+        ]
+      ]
+    },
+    {
+      "model": "nemotron-3.5-bolt:e4b",
+      "digest_prefix": "69f2be39b309",
+      "summary": {
+        "passed": 9,
+        "total": 10,
+        "tool_passed": 6,
+        "extraction_passed": 3,
+        "total_wall_s": 37.08,
+        "total_output_tokens": 395,
+        "total_load_s": 22.46,
+        "seconds_excluding_load_per_success": 1.62,
+        "seconds_per_success": 4.12,
+        "median_pass_wall_s": 0.518
+      },
+      "cases": [
+        [
+          "single_call",
+          true,
+          32.77,
+          15,
+          1,
+          "pass"
+        ],
+        [
+          "no_unnecessary_tool",
+          true,
+          0.09,
+          2,
+          0,
+          "pass"
+        ],
+        [
+          "parallel_reads",
+          true,
+          0.52,
+          35,
+          2,
+          "pass"
+        ],
+        [
+          "dependent_evidence",
+          true,
+          0.94,
+          84,
+          3,
+          "pass"
+        ],
+        [
+          "recover_stale_revision",
+          true,
+          0.78,
+          65,
+          3,
+          "pass"
+        ],
+        [
+          "catalog_constraints",
+          false,
+          0.32,
+          17,
+          1,
+          "no_submission"
+        ],
+        [
+          "stage_and_seal",
+          true,
+          0.85,
+          78,
+          3,
+          "pass"
+        ],
+        [
+          "extract_nominal",
+          true,
+          0.26,
+          31,
+          0,
+          "pass"
+        ],
+        [
+          "missing_fact",
+          true,
+          0.2,
+          17,
+          0,
+          "pass"
+        ],
+        [
+          "conditional_nested_fact",
+          true,
+          0.36,
+          51,
+          0,
+          "pass"
+        ]
+      ]
+    }
+  ]
+}
